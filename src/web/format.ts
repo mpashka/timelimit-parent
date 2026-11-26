@@ -54,6 +54,21 @@ export const banLabel = (ban: BanSpec): string => `${formatClock(ban.start)}–$
 
 export const banKey = (ban: BanSpec): string => `${ban.days}-${ban.start}-${ban.end}-${ban.hard ? 'hard' : 'soft'}`
 
+/** What a ban closes: its own categories and, through them, every subcategory below. */
+export function closedByBan (categoryIds: string[], categories: Array<{ id: string, parentId: string | null }>): Set<string> {
+  const closed = new Set(categoryIds)
+  for (let grew = true; grew;) {
+    grew = false
+    for (const category of categories) {
+      if (category.parentId !== null && closed.has(category.parentId) && !closed.has(category.id)) {
+        closed.add(category.id)
+        grew = true
+      }
+    }
+  }
+  return closed
+}
+
 /** When an active ban lets go: its end today, or tomorrow if now is in the evening part of an overnight ban. */
 export function banEndsAt (ban: BanSpec, now: number, timeZone: string): number {
   const local = localTime(now, timeZone)

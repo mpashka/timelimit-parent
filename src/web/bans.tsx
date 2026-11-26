@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks'
 import { SCHEDULE_SHAPE_HINT, type ScheduleKind, scheduleKind, scheduleWindow } from '../shared/schedules.ts'
 import { formatClock, localTime, parseClock, parseUntil } from '../shared/time.ts'
 import type { Ban, BansView } from './api.ts'
-import { ALL_DAYS, type BanSpec, banKey, banLabel, clockAfter, DAY_NAMES, formatUntil, HOUR_MS, liftStep, MINUTE_MAX } from './format.ts'
+import { ALL_DAYS, type BanSpec, banKey, banLabel, clockAfter, closedByBan, DAY_NAMES, formatUntil, HOUR_MS, liftStep, MINUTE_MAX } from './format.ts'
 import { ActionButton, SubmitButton, Switch, useApp, useBusy, useScreen, type Work } from './ui.tsx'
 
 // @tag:parent-console
@@ -167,8 +167,8 @@ function Schedule ({ kind, editing, onEdit, onClose }: { kind: ScheduleKind, edi
   const status = occurrence === null
     ? (on ? '' : 'выключен')
     : occurrence.start <= now ? `идёт ${formatUntil(occurrence.end, now, tz)}` : `начнётся ${whenLabel(occurrence.start, now, tz)}`
-  const closed = new Set(allCategories)
-  const open = view.categories.filter((category) => !closed.has(category.id))
+  const closed = closedByBan(allCategories, view.categories)
+  const titles = (wanted: boolean) => view.categories.filter((category) => closed.has(category.id) === wanted).map((category) => category.title).join(', ')
   const toggleDay = (day: number): Work => {
     const days = main!.days ^ (1 << day)
     return set([{ ...specOf(main!), days, categories: allCategories }], `${title}: ${banLabel({ ...specOf(main!), days })}`)
@@ -192,7 +192,8 @@ function Schedule ({ kind, editing, onEdit, onClose }: { kind: ScheduleKind, edi
                   disabled={main.days === (1 << day)} work={() => toggleDay(day)}>{name}</ActionButton>
               ))}
             </div>
-            <div class='small'>Открыто: {open.length === 0 ? 'ничего' : open.map((category) => category.title).join(', ')} · <button type='button' class='link small act' onClick={onEdit}>изменить</button></div>
+            <div class='small'><b>Закрывает: {titles(true)}</b></div>
+            <div class='small'>Открыто: {titles(false) || 'ничего'} · <button type='button' class='link small act' onClick={onEdit}>изменить</button></div>
             {exceptions.map((ban) => (
               <div key={banKey(ban)} class='muted small'>{names(ban.categoryIds)}: {banLabel(ban)}{ban.hard ? '' : ', мягкий'}</div>
             ))}

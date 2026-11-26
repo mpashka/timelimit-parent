@@ -5,6 +5,7 @@ import { AppIcon, appHref, NewAppRow, ruleText } from './apps.tsx'
 import { statusText } from './devices.tsx'
 import { countAdvancedOpened, readLocal, writeLocal } from './store.ts'
 import { ActionButton, ExplainedMark, RowMenu, useApp, useScreen } from './ui.tsx'
+import { scheduleKind } from '../shared/schedules.ts'
 
 // @tag:parent-console
 
@@ -304,7 +305,7 @@ function ModeBox () {
   const rootViews = view.categories.filter((c) => c.depth === 0)
   const locked = rootViews.length > 0 && rootViews.every((c) => c.temporarilyBlocked) ? rootViews : []
   const lockedUntil = locked.length > 0 && locked.every((c) => c.temporarilyBlocked!.until) ? Math.max(...locked.map((c) => c.temporarilyBlocked!.until!)) : null
-  const activeBan = view.bans.find((ban) => ban.activeNow)
+  const studyBan = view.bans.find((ban) => ban.activeNow && scheduleKind(ban) === 'study')
   const morning = view.sleep?.end ?? null
 
   // ponytail: undo of a lock lets every category go, where the old console put back exactly the
@@ -354,8 +355,8 @@ function ModeBox () {
     ? <><b>Все ограничения сняты</b> {formatUntil(liftedUntil, now, tz)}</>
     : view.activeSchedule === 'sleep' && morning !== null
     ? <><b>Сейчас Сон</b> {formatUntil(morning, now, tz)}</>
-    : view.activeSchedule === 'study' && activeBan
-      ? <><b>Сейчас Учёба</b> {formatUntil(banEndsAt(activeBan, now, tz), now, tz)}</>
+    : studyBan
+      ? <><b>Сейчас Учёба</b> {formatUntil(banEndsAt(studyBan, now, tz), now, tz)}<span class='muted'> · закрыто: {studyBan.categoryIds.map((id) => view.categories.find((c) => c.id === id)?.title ?? id).join(', ')}</span></>
       : <><b>Сейчас можно</b>{view.sleep && view.sleep.start > now ? <span class='muted'> · Сон с {clockOf(view.sleep.start)}</span> : null}</>
   return (
     <section class='card mode'>
