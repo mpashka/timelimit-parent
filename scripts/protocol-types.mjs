@@ -18,7 +18,7 @@ const schemaDir = join(serverDir, 'docs/schema')
 // scripts/build-schemas.js.
 const roots = [
   'AddDeviceResponse', 'StatusOfMailAddressResponse', 'CreateAddDeviceTokenResponse', 'ParentSessionInfo',
-  'ClientPullChangesRequest', 'ClientPushChangesRequest', 'SerializedParentAction'
+  'ClientPullChangesRequest', 'ClientPushChangesRequest', 'SerializedParentAction', 'SerializedAppLogicAction'
 ]
 
 const header = `/*
@@ -94,6 +94,7 @@ function typeOf (schema, path) {
       return schema.type
     case 'array':
       if (schema.items === undefined) throw new Error(`${path}: array without items`)
+      if (Array.isArray(schema.items)) return `[${schema.items.map((item, i) => typeOf(item, `${path}[${i}]`)).join(', ')}]`
       return `Array<${typeOf(schema.items, `${path}[]`)}>`
     case 'object':
       if (schema.properties !== undefined) return objectType(schema, path, '')

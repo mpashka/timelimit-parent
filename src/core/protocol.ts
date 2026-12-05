@@ -19,6 +19,8 @@ export type {
   ClientPushChangesRequestAction as PushActionItem,
   SerializedInstalledApp as InstalledApp,
   SerializedParentAction as ParentAction,
+  SerializedAppLogicAction as AppLogicAction,
+  PingEvent,
   SerializedTimeLimitRule as SerializedRule,
   ServerAppAllowance as AppAllowance,
   ServerChildRequest as ChildRequest,
@@ -56,6 +58,10 @@ export const APP_ICONS_API_LEVEL = 14
 
 /** `POST /parent/get-launchable-apps` — docs/specification/protocol-new-ui.md §9. */
 export const LAUNCHABLE_APPS_API_LEVEL = 16
+
+/** `POST /parent/get-settings-apply-status` — docs/specification/settings-apply.md. */
+// @tag:settings-apply
+export const SETTINGS_APPLY_STATUS_API_LEVEL = 17
 export { ALL_DAYS } from '../shared/time.ts'
 export const USER_FLAGS_ALL = 1 | 2
 

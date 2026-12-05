@@ -68,6 +68,14 @@ export interface LaunchableAppItem { deviceId: string, packageName: string }
 
 export const APP_ICONS_PER_REQUEST = 500
 
+/** `seen` is absent once the device answered; 0 means it never connected. */
+// @tag:settings-apply
+export interface SettingsApplyDevice { deviceId: string, name: string, state: 'applied' | 'pending' | 'unknown', seen?: number, seenRounded?: boolean }
+
+// @tag:settings-apply
+// ponytail: written by hand like AppUsageItem — move to the generated roots once the server names the answer in apiresponse.ts
+export interface SettingsApplyStatus { applied: boolean, devices: SettingsApplyDevice[] }
+
 export class TimelimitApi {
   readonly serverUrl: string
   private readonly fetchImpl: typeof fetch
@@ -348,6 +356,20 @@ export class TimelimitApi {
       throw new ParentConsoleError('/parent/get-app-icons answered without items', 'the sync server predates app icons (apiLevel 14, branch new-ui) — update it')
     }
     return answer.items
+  }
+
+  // @tag:settings-apply
+  async getSettingsApplyStatus ({ deviceAuthToken, parentId, userId, settingsStamp }: {
+    deviceAuthToken: string, parentId: string, userId: string, settingsStamp: string
+  }): Promise<SettingsApplyStatus> {
+    const outdated = 'the sync server predates settings apply status (apiLevel 17, branch new-ui) — update it'
+    const answer = await this.post<SettingsApplyStatus>(
+      '/parent/get-settings-apply-status',
+      { deviceAuthToken, parentUserId: parentId, parentPasswordSecondHash: 'device', userId, settingsStamp },
+      { 401: unauthorizedHint, 404: outdated, 400: 'a parent session token cannot ask (it sends no pings) — use the CLI device token; otherwise the server is older or newer than this client' }
+    )
+    if (!Array.isArray(answer.devices)) throw new ParentConsoleError('/parent/get-settings-apply-status answered without devices', outdated)
+    return answer
   }
 
   async pullStatus ({ deviceAuthToken, status }: { deviceAuthToken: string, status: ClientDataStatus }): Promise<ServerDataStatus> {

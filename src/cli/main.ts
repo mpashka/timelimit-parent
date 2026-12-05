@@ -16,6 +16,7 @@ import { childOverview, findCategory, findChild, findDevice, usageHistory } from
 import { ALL_DAYS, APP_ICONS_API_LEVEL, CATEGORY_HIDDEN, type ParentAction } from '../core/protocol.ts'
 import { setAppAllowance } from '../core/requests.ts'
 import { SyncClient } from '../core/session.ts'
+import { applySettings, getSettingsApplyStatus, restoreSettings } from '../core/settings-apply.ts'
 import { childCategories, parents, type FamilyState } from '../core/state.ts'
 import { formatClock, formatDays, parseClock, parseDays, parseDurationMinutes, parseUntil } from '../shared/time.ts'
 import {
@@ -42,6 +43,10 @@ usage: timelimit-parent <command> [args] [--json] [--server URL] [--dry-run]
   grant <category> <minutes>|off         extra time for today; off takes today's extra time away
   allow <category>|--all <duration|HH:MM|off>   switch limits off for a while
   lock [child] [--until DUR|HH:MM] [--off]      block all root categories now
+  lock [child] --only <package>@<device>,... [--only-url a,b]
+                                          only these apps and sites stay open; prints a settingsStamp
+  applied <settingsStamp>                 do all devices of the child hold these settings (superseded: later ones replaced them)
+  lock --off --restore <settingsStamp>    give back what these settings changed, unless a parent changed it since
   ban list [child]
   ban add --days mo-fr --from 21:00 --to 07:00 (--categories a,b | --all-categories) [--soft]
   ban rm <number> [--categories a,b]
@@ -83,6 +88,9 @@ const { values: options, positionals } = parseArgs({
     all: { type: 'boolean' },
     until: { type: 'string' },
     off: { type: 'boolean' },
+    only: { type: 'string' },
+    'only-url': { type: 'string' },
+    restore: { type: 'string' },
     week: { type: 'boolean' },
     title: { type: 'string' },
     allow: { type: 'string' },
@@ -117,12 +125,13 @@ function need (value: string | undefined, what: string): string {
 const config = readConfig()
 const api = new TimelimitApi({ serverUrl: serverUrl(config, options.server) })
 
+const stateStorage = () => new FileStorage(`${new URL(api.serverUrl).host}-${ownDeviceId(config) ?? 'default'}`)
+
 function openSession (): SyncClient {
-  const deviceId = ownDeviceId(config)
   return new SyncClient({
     api,
-    subject: { kind: 'device', authToken: readDeviceToken(config), deviceId },
-    storage: new FileStorage(`${new URL(api.serverUrl).host}-${deviceId ?? 'default'}`)
+    subject: { kind: 'device', authToken: readDeviceToken(config), deviceId: ownDeviceId(config) },
+    storage: stateStorage()
   })
 }
 
@@ -308,9 +317,37 @@ async function main (): Promise<void> {
       return apply(session, options.all ? allowChildUntil(owner, until) : allowCategoryUntil(category(args[0]), until))
     }
     case 'lock': {
+      // @tag:settings-apply
+      if (options.restore !== undefined) {
+        if (!options.off) throw new ParentConsoleError('--restore gives settings back, so it goes with --off', 'use lock --off --restore <settingsStamp>')
+        const restored = await restoreSettings({ session, storage: stateStorage(), state, settingsStamp: options.restore, dryRun: options['dry-run'] })
+        for (const note of restored.notes) console.error(`kept: ${note}`)
+        if (options['dry-run']) return print(formatActions(restored.actions), { dryRun: true, ...restored })
+        return print(`settings ${restored.settingsStamp} given back: ${restored.actions.length} action(s)`, { ...restored, actions: restored.actions.length })
+      }
       const owner = child(args[0])
+      // @tag:settings-apply
+      if (options.only !== undefined) {
+        const sent = await applySettings({ session, storage: stateStorage(), state, child: owner, apps: list(options.only), urls: list(options['only-url']), dryRun: options['dry-run'] })
+        if (sent.devices.length === 0) console.error(`warning: ${owner.name} has no devices, so nothing will ever confirm these settings`)
+        if (options['dry-run']) return print(formatActions(sent.actions), { dryRun: true, ...sent })
+        return print(
+          `settings ${sent.settingsStamp}: ${sent.actions.length} action(s) sent, devices ${sent.devices.join(', ') || '-'}\nask whether they hold them: applied ${sent.settingsStamp}`,
+          { ...sent, actions: sent.actions.length }
+        )
+      }
       if (options.off) return apply(session, unlockChild({ state, child: owner }))
       return apply(session, lockChild({ state, child: owner, until: options.until ? parseUntil(options.until, now, owner.timeZone) : undefined }))
+    }
+    // @tag:settings-apply
+    case 'applied': {
+      const status = await getSettingsApplyStatus({ session, storage: stateStorage(), state, settingsStamp: need(args[0], 'settingsStamp') })
+      const timeZone = parents(state)[0]?.timeZone ?? 'UTC'
+      const seen = (at: number | undefined, rounded: boolean | undefined) =>
+        at === undefined ? '' : at === 0 ? 'never' : `${localDateTime(at, timeZone)}${rounded ? ' (rounded down to 12 h)' : ''}`
+      const verdict = status.superseded ? 'superseded by later settings' : status.applied ? 'applied on every device' : 'not applied yet'
+      const rows = status.devices.map((d) => [d.deviceId, d.name, d.state, seen(d.seen, d.seenRounded)])
+      return print(`${args[0]}: ${verdict}\n${table(['id', 'name', 'state', 'last seen'], rows)}`, status)
     }
     case 'ban':
       return ban(session, state, args, now)

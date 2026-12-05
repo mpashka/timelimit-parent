@@ -1,6 +1,6 @@
 /*
  * Generated from the sync server's own schemas by scripts/protocol-types.mjs — do not edit.
- * Source: timelimit-server/docs/schema/{AddDeviceResponse,StatusOfMailAddressResponse,CreateAddDeviceTokenResponse,ParentSessionInfo,ClientPullChangesRequest,ClientPushChangesRequest,SerializedParentAction}.schema.json, which the server
+ * Source: timelimit-server/docs/schema/{AddDeviceResponse,StatusOfMailAddressResponse,CreateAddDeviceTokenResponse,ParentSessionInfo,ClientPullChangesRequest,ClientPushChangesRequest,SerializedParentAction,SerializedAppLogicAction}.schema.json, which the server
  * generates from src/api/schema.ts and uses to validate requests (additionalProperties: false).
  * Regenerate with `npm run protocol:types`; `npm test` and `npm run build` fail when this
  * file no longer matches the schemas.
@@ -76,6 +76,8 @@ export interface OwnFamily {
   adults: number
 }
 
+export type PingEvent = 'clear' | 'ping' | 'pong'
+
 export type ProtectionLevel = 'device owner' | 'none' | 'password device admin' | 'simple device admin'
 
 export interface ReceivedParentInvitation {
@@ -85,6 +87,10 @@ export interface ReceivedParentInvitation {
 }
 
 export type RuntimePermissionStatus = 'granted' | 'not granted' | 'not required'
+
+export interface SerialiezdTriedDisablingDeviceAdminAction {
+  type: 'TRIED_DISABLING_DEVICE_ADMIN'
+}
 
 export interface SerialiizedUpdateNetworkTimeVerificationAction {
   type: 'UPDATE_NETWORK_TIME_VERIFICATION'
@@ -110,10 +116,36 @@ export interface SerializedAddCategoryNetworkIdAction {
   hashedNetworkId: string
 }
 
+export interface SerializedAddInstalledAppsAction {
+  type: 'ADD_INSTALLED_APPS'
+  apps: Array<SerializedInstalledApp>
+}
+
 export interface SerializedAddParentU2fKeyAction {
   type: 'ADD_PARENT_U2F'
   keyHandle: string
   publicKey: string
+}
+
+export interface SerializedAddUsedTimeAction {
+  type: 'ADD_USED_TIME'
+  categoryId: string
+  day: number
+  timeToAdd: number
+  extraTimeToSubtract: number
+}
+
+export interface SerializedAddUsedTimeActionVersion2 {
+  type: 'ADD_USED_TIME_V2'
+  d: number
+  i: Array<{
+  categoryId: string
+  tta: number
+  etts: number
+  as?: Array<[number, number]>
+  sdl?: Array<[number, number, number, number]>
+}>
+  t?: number
 }
 
 export interface SerializedAddUserAction {
@@ -139,6 +171,20 @@ export interface SerializedAppActivityItem {
   t: string
 }
 
+export interface SerializedAppIconItem {
+  packageName: string
+  title: string
+  /** base64 of a 96x96 PNG */
+  icon: string
+  /** versionCode of the app on the tablet; the icon of the newer app wins */
+  versionCode?: number
+}
+
+export interface SerializedAppUsageItem {
+  packageName: string
+  ms: number
+}
+
 export interface SerializedChangeParentPasswordAction {
   type: 'CHANGE_PARENT_PASSWORD'
   userId: string
@@ -153,6 +199,14 @@ export interface SerializedCreateCategoryAction {
   childId: string
   categoryId: string
   title: string
+}
+
+export interface SerializedCreateChildRequestAction {
+  type: 'CREATE_CHILD_REQUEST'
+  requestId: string
+  packageName: string
+  categoryId: string
+  word: string
 }
 
 export interface SerializedCreateTimelimtRuleAction {
@@ -173,6 +227,30 @@ export interface SerializedDeleteChildTaskAction {
 export interface SerializedDeleteTimeLimitRuleAction {
   type: 'DELETE_TIMELIMIT_RULE'
   ruleId: string
+}
+
+export interface SerializedFinishKeyRequestAction {
+  type: 'FINISH_KEY_REQUEST'
+  dsn: number
+}
+
+export interface SerializedForceSyncAction {
+  type: 'FORCE_SYNC'
+}
+
+export interface SerializedForgetNewAppAction {
+  type: 'FORGET_NEW_APP'
+  packageName: string
+}
+
+export interface SerializedGrantByParentCodeAction {
+  type: 'GRANT_BY_PARENT_CODE'
+  code: string
+  step: number
+  grant: 'app' | 'category'
+  packageName: string
+  categoryId: string
+  until: number
 }
 
 export interface SerializedIgnoreManipulationAction {
@@ -205,9 +283,26 @@ export interface SerializedInstalledApp {
   recommendation: AppRecommendation
 }
 
+export interface SerializedMarkTaskPendingAction {
+  type: 'MARK_TASK_PENDING'
+  taskId: string
+}
+
+export interface SerializedPingAction {
+  type: 'PING'
+  deviceId: string
+  event: PingEvent
+  token: string
+}
+
 export interface SerializedRemoveCategoryAppsAction {
   type: 'REMOVE_CATEGORY_APPS'
   categoryId: string
+  packageNames: Array<string>
+}
+
+export interface SerializedRemoveInstalledAppsAction {
+  type: 'REMOVE_INSTALLED_APPS'
   packageNames: Array<string>
 }
 
@@ -235,6 +330,27 @@ export interface SerializedRenameChildAction {
   newName: string
 }
 
+export interface SerializedReplyToKeyRequestAction {
+  type: 'REPLY_TO_KEY_REQUEST'
+  rsn: number
+  tempKey: string
+  encryptedKey: string
+  signature: string
+}
+
+export interface SerializedReportAppIconsAction {
+  type: 'REPORT_APP_ICONS'
+  items: Array<SerializedAppIconItem>
+}
+
+export interface SerializedReportNewAppAction {
+  type: 'REPORT_NEW_APP'
+  packageName: string
+  title: string
+  section: string
+  installedAt: number
+}
+
 export interface SerializedReportU2fLoginAction {
   type: 'REPORT_U2F_LOGIN'
 }
@@ -245,6 +361,16 @@ export interface SerializedReviewChildTaskAction {
   ok: boolean
   time: number
   day?: number
+}
+
+export interface SerializedSendKeyRequestAction {
+  type: 'SEND_KEY_REQUEST'
+  dsn: number
+  deviceId?: string
+  categoryId?: string
+  dataType: number
+  tempKey: string
+  signature: string
 }
 
 export interface SerializedSetAppAllowanceAction {
@@ -261,6 +387,12 @@ export interface SerializedSetAppRuleAction {
   days: number
   limitMinutes: number
   hidden?: boolean
+}
+
+export interface SerializedSetAppUsageAction {
+  type: 'SET_APP_USAGE'
+  day: number
+  items: Array<SerializedAppUsageItem>
 }
 
 export interface SerializedSetCategoryExtraTimeAction {
@@ -306,6 +438,11 @@ export interface SerializedSetDeviceUserAction {
   userId: string
 }
 
+export interface SerializedSetForegroundAppAction {
+  type: 'SET_FOREGROUND_APP'
+  packageName: string
+}
+
 export interface SerializedSetKeepSignedInAction {
   type: 'SET_KEEP_SIGNED_IN'
   deviceId: string
@@ -342,6 +479,10 @@ export interface SerializedSetUserTimezoneAction {
   timezone: string
 }
 
+export interface SerializedSignOutAtDeviceAction {
+  type: 'SIGN_OUT_AT_DEVICE'
+}
+
 export interface SerializedTimeLimitRule {
   ruleId: string
   categoryId: string
@@ -360,6 +501,12 @@ export interface SerializedUpdatCategoryDisableLimitsAction {
   type: 'UPDATE_CATEGORY_DISABLE_LIMITS'
   categoryId: string
   endTime: number
+}
+
+export interface SerializedUpdateAppActivitiesAction {
+  type: 'UPDATE_APP_ACTIVITIES'
+  removed: Array<[string, string]>
+  updatedOrAdded: Array<SerializedAppActivityItem>
 }
 
 export interface SerializedUpdateCategoryBatteryLimitAction {
@@ -443,10 +590,32 @@ export interface SerializedUpdateDeviceNameAction {
   name: string
 }
 
+export interface SerializedUpdateDeviceStatusAction {
+  type: 'UPDATE_DEVICE_STATUS'
+  protectionLevel?: 'device owner' | 'none' | 'password device admin' | 'simple device admin'
+  usageStats?: 'granted' | 'not granted' | 'not required'
+  notificationAccess?: 'granted' | 'not granted' | 'not supported'
+  overlayPermission?: 'granted' | 'not granted' | 'not required'
+  accessibilityServiceEnabled?: boolean
+  appVersion?: number
+  didReboot?: boolean
+  isQOrLaterNow?: boolean
+  addedManipulationFlags?: number
+  platformType?: string
+  platformLevel?: number
+}
+
 export interface SerializedUpdateEnableActivityLevelBlockingAction {
   type: 'UPDATE_ENABLE_ACTIVITY_LEVEL_BLOCKING'
   deviceId: string
   enable: boolean
+}
+
+export interface SerializedUpdateInstalledAppsAction {
+  type: 'UPDATE_INSTALLED_APPS'
+  b?: string
+  d?: string
+  w: boolean
 }
 
 export interface SerializedUpdateParentNotificationFlagsAction {
@@ -495,6 +664,11 @@ export interface SerializedUpdateUserUrlFilterAction {
   enabled: boolean
   allow: Array<string>
   block: Array<string>
+}
+
+export interface SerializedUploadDevicePublicKeyAction {
+  type: 'UPLOAD_DEVICE_PUBLIC_KEY'
+  key: string
 }
 
 export interface ServerAppAllowance {
@@ -895,4 +1069,29 @@ export type SerializedParentAction =
   | SerializedUpdateDeviceLauncherAction
   | SerializedUpdateUserLimitLoginCategory
   | SerializedUpdateUserLimitLoginPreBlockDuration
+
+export type SerializedAppLogicAction =
+  | SerializedAddInstalledAppsAction
+  | SerializedAddUsedTimeAction
+  | SerializedAddUsedTimeActionVersion2
+  | SerializedCreateChildRequestAction
+  | SerializedGrantByParentCodeAction
+  | SerializedSetAppUsageAction
+  | SerializedReportNewAppAction
+  | SerializedForgetNewAppAction
+  | SerializedSetForegroundAppAction
+  | SerializedReportAppIconsAction
+  | SerializedFinishKeyRequestAction
+  | SerializedForceSyncAction
+  | SerializedReplyToKeyRequestAction
+  | SerializedMarkTaskPendingAction
+  | SerializedPingAction
+  | SerializedUpdateInstalledAppsAction
+  | SerializedRemoveInstalledAppsAction
+  | SerializedSendKeyRequestAction
+  | SerializedSignOutAtDeviceAction
+  | SerialiezdTriedDisablingDeviceAdminAction
+  | SerializedUpdateAppActivitiesAction
+  | SerializedUpdateDeviceStatusAction
+  | SerializedUploadDevicePublicKeyAction
 

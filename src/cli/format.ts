@@ -1,6 +1,7 @@
 import { banKey } from '../core/bans.ts'
 import type { ChildOverview } from '../core/overview.ts'
 import type { ParentAction } from '../core/protocol.ts'
+import type { DeviceAction } from '../core/session.ts'
 
 export const hours = (ms: number | null | undefined): string => {
   if (ms === null || ms === undefined) return '-'
@@ -47,10 +48,10 @@ export function formatOverview (overview: ChildOverview): string {
   return lines.join('\n')
 }
 
-export function formatActions (actions: ParentAction[]): string {
+export function formatActions (actions: Array<ParentAction | DeviceAction>): string {
   if (actions.length === 0) return 'nothing to change'
   return actions.map((a, i) => {
-    const { type, ...rest } = a
+    const { type, ...rest } = 'appLogic' in a ? a.appLogic : a
     return `${String(i + 1).padStart(3)}. ${type} ${JSON.stringify(rest)}`
   }).join('\n')
 }

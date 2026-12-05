@@ -1,7 +1,7 @@
-import { type AddDeviceToken, APP_ICONS_PER_REQUEST, type AppIconItem, type AppUsageItem, type LaunchableAppItem, type ParentInvitation, type TimelimitApi } from './api.ts'
+import { type AddDeviceToken, APP_ICONS_PER_REQUEST, type AppIconItem, type AppUsageItem, type LaunchableAppItem, type ParentInvitation, type SettingsApplyStatus, type TimelimitApi } from './api.ts'
 import type { AdultRole } from '../shared/adult-role.ts'
 import { ParentConsoleError } from './errors.ts'
-import type { ParentAction, PushActionItem } from './protocol.ts'
+import type { AppLogicAction, ParentAction, PushActionItem } from './protocol.ts'
 import { createEmptyState, type FamilyState, findParentOfDevice, mergeServerStatus, toClientStatus } from './state.ts'
 
 // @tag:parent-console
@@ -17,6 +17,10 @@ export class MemoryStorage implements KeyValueStorage {
   async get (key: string) { return this.data.get(key) }
   async set (key: string, value: string) { this.data.set(key, value) }
 }
+
+/** An action this client sends as a device of the family, not as its parent — today only `PING`. */
+// @tag:settings-apply
+export interface DeviceAction { appLogic: AppLogicAction }
 
 export interface PushResult {
   pushed: number
@@ -91,7 +95,7 @@ export class SyncClient {
   }
 
   /** Sends actions in order; stops at the first chunk the server flags, re-pulls the full state and throws. */
-  async push (actions: ParentAction[]): Promise<PushResult> {
+  async push (actions: Array<ParentAction | DeviceAction>): Promise<PushResult> {
     if (actions.length === 0) return { pushed: 0, state: await this.sync() }
     const state = await this.sync()
     const userId = this.parentUserId(state)
@@ -100,7 +104,10 @@ export class SyncClient {
       const chunk = actions.slice(offset, offset + MAX_ACTIONS_PER_REQUEST)
       const items: PushActionItem[] = []
       for (const action of chunk) {
-        items.push({ encodedAction: JSON.stringify(action), sequenceNumber: await this.nextSequenceNumber(), integrity: 'device', type: 'parent', userId })
+        const sequenceNumber = await this.nextSequenceNumber()
+        items.push('appLogic' in action
+          ? { encodedAction: JSON.stringify(action.appLogic), sequenceNumber, integrity: 'device', type: 'appLogic', userId }
+          : { encodedAction: JSON.stringify(action), sequenceNumber, integrity: 'device', type: 'parent', userId })
       }
       const { shouldDoFullSync } = await this.api.pushActions({ deviceAuthToken: this.subject.authToken, actions: items })
       if (shouldDoFullSync) {
@@ -205,6 +212,12 @@ export class SyncClient {
   async launchableApps (): Promise<LaunchableAppItem[]> {
     const parentId = this.parentUserId(await this.loadCachedState())
     return this.api.getLaunchableApps({ deviceAuthToken: this.subject.authToken, parentId })
+  }
+
+  // @tag:settings-apply
+  async settingsApplyStatus (userId: string, settingsStamp: string): Promise<SettingsApplyStatus> {
+    const parentId = this.parentUserId(await this.loadCachedState())
+    return this.api.getSettingsApplyStatus({ deviceAuthToken: this.subject.authToken, parentId, userId, settingsStamp })
   }
 
   /** What the server has of the tablets' names and icons for these packages; the rest it has not received yet. */

@@ -75,7 +75,7 @@ export function unlockChild ({ state, child }: { state: FamilyState, child: User
 }
 
 /** Undo of `lockChild` / `unlockChild`: puts back the temporary blocks of categories as they were in `before`. */
-export function restoreTemporaryBlocks (before: CategoryView[]): ParentAction[] {
+export function restoreTemporaryBlocks (before: Array<{ id: string, base: Pick<CategoryView['base'], 'tempBlocked' | 'tempBlockTime'> }>): ParentAction[] {
   return before.map((c) => c.base.tempBlocked
     ? { type: 'UPDATE_CATEGORY_TEMPORARILY_BLOCKED', categoryId: c.id, blocked: true, ...(c.base.tempBlockTime ? { endTime: c.base.tempBlockTime } : {}) }
     : { type: 'UPDATE_CATEGORY_TEMPORARILY_BLOCKED', categoryId: c.id, blocked: false })
