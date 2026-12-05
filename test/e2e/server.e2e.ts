@@ -16,6 +16,7 @@ import {
 } from '../../src/core/operations.ts'
 import { hashParentPassword } from '../../src/core/password.ts'
 import { MemoryStorage, SyncClient } from '../../src/core/session.ts'
+import { applySettings, getSettingsApplyStatus, restoreSettings, SESSION_CATEGORY_TITLE } from '../../src/core/settings-apply.ts'
 import { childCategories, type FamilyState } from '../../src/core/state.ts'
 import { localTime } from '../../src/shared/time.ts'
 
@@ -58,9 +59,9 @@ async function waitFor<T> (what: string, check: () => T | undefined, timeoutMs =
 }
 
 /** The server sends at most 2 codes per address in 5 minutes. NODE_ENV=development makes the server print every mail as JSON, login code included. */
-async function mailAuthToken (): Promise<string> {
+async function mailAuthToken (address = mail): Promise<string> {
   const offset = output.length
-  const mailLoginToken = await api.sendMailLoginCode({ mail, locale: 'en' })
+  const mailLoginToken = await api.sendMailLoginCode({ mail: address, locale: 'en' })
   const code = await waitFor('login code in server output', () => /"code": "([^"]+)"/.exec(output.slice(offset))?.[1])
   return api.signInByMailCode({ mailLoginToken, receivedCode: code })
 }
@@ -316,4 +317,91 @@ test('a category title in any language with emoji comes back from the server exa
   const stored = categoryByTitle(await session.sync(), longest)
   assert.throws(() => renameCategory({ category: stored, title: longest + '🎮' }), /255/)
   await session.push(renameCategory({ category: stored, title: 'YouTube' }))
+})
+
+// @tag:settings-apply
+// The test plays the tablet: on a real one Android answers PONG in the same transaction that writes the settings.
+test('settings apply: PING from the CLI, PONG from the tablet, applied, a newer number, restore', async () => {
+  const storage = new MemoryStorage()
+  const tabletName = 'Apply tablet'
+  const { token, deviceId } = await session.createAddDeviceToken()
+  const joined = await fetch(`${api.serverUrl}/child/add-device`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ registerToken: token, childDevice: { model: 'e2e tablet' }, deviceName: tabletName, clientLevel: 7 })
+  })
+  const { deviceAuthToken } = await joined.json() as { deviceAuthToken: string }
+  await session.push([{ type: 'SET_DEVICE_USER', deviceId, userId: childId }])
+
+  let tabletSequence = 0
+  const tabletPull = () => api.pullStatus({ deviceAuthToken, status: { devices: '', apps: {}, categories: {}, users: '', clientLevel: 7 } })
+  const tabletPong = async (parentDeviceId: string, settingsStamp: string) => {
+    const action = { type: 'PING', deviceId: parentDeviceId, event: 'pong', token: settingsStamp }
+    await api.pushActions({ deviceAuthToken, actions: [{ type: 'appLogic', encodedAction: JSON.stringify(action), sequenceNumber: ++tabletSequence, integrity: '', userId: '' }] })
+  }
+  const status = async (settingsStamp: string) => getSettingsApplyStatus({ session, storage, state: await session.sync(), settingsStamp })
+  const apply = async (apps: string[]) => {
+    const state = await session.sync()
+    return applySettings({ session, storage, state, child: child(state), apps, urls: ['wikipedia.org'] })
+  }
+  const parentDeviceId = (session as unknown as { subject: { deviceId: string } }).subject.deviceId
+
+  // (1) lock --only: the category is blocked, nobody answered yet
+  const before = await session.sync()
+  const rootsBefore = childCategories(before, childId).map((c) => ({ id: c.id, tempBlocked: c.base.tempBlocked, tempBlockTime: c.base.tempBlockTime }))
+  const first = await apply(['com.e2e.lesson'])
+  assert.equal(first.settingsStamp, '000001')
+  assert.ok(first.devices.includes(deviceId))
+  let state = await session.sync()
+  assert.ok(childCategories(state, childId).some((c) => c.base.title === SESSION_CATEGORY_TITLE && c.apps.includes('com.e2e.lesson')))
+  assert.ok(childCategories(state, childId).filter((c) => c.base.title !== SESSION_CATEGORY_TITLE).every((c) => c.base.tempBlocked))
+  let result = await status(first.settingsStamp)
+  assert.equal(result.applied, false)
+  const entry = result.devices.find((d) => d.deviceId === deviceId)!
+  assert.equal(entry.name, tabletName)
+  assert.equal(entry.state, 'pending')
+  assert.equal(typeof entry.seen, 'number')
+
+  // (2) the tablet pulls, sees the ping with the number, answers with PONG
+  const pulled = await tabletPull()
+  assert.deepEqual(pulled.pings, [{ deviceId: parentDeviceId, type: 'ping', token: first.settingsStamp }])
+  await tabletPong(parentDeviceId, first.settingsStamp)
+  result = await status(first.settingsStamp)
+  assert.equal(result.devices.find((d) => d.deviceId === deviceId)!.state, 'applied')
+  assert.equal(result.applied, result.devices.every((d) => d.state === 'applied'))
+  assert.deepEqual((await tabletPull()).pings ?? [], [], 'the answered ping is gone')
+
+  // (3) a number this console never issued is refused; the answer to an old number does not confirm a newer one
+  await assert.rejects(getSettingsApplyStatus({ session, storage, state, settingsStamp: '000002' }), /no settings 000002/)
+  await restoreSettings({ session, storage, state: await session.sync(), settingsStamp: first.settingsStamp })
+  const second = await apply(['com.e2e.lesson'])
+  assert.equal(second.settingsStamp, '000002')
+  result = await status(second.settingsStamp)
+  assert.equal(result.devices.find((d) => d.deviceId === deviceId)!.state, 'pending', 'the answer to 000001 does not confirm 000002')
+  assert.equal(result.applied, false)
+  const old = await status(first.settingsStamp)
+  assert.equal(old.superseded, true)
+  assert.equal(old.devices.find((d) => d.deviceId === deviceId)!.state, 'unknown', 'the ping of 000001 was cleared')
+  await tabletPong(parentDeviceId, second.settingsStamp)
+  assert.equal((await status(second.settingsStamp)).devices.find((d) => d.deviceId === deviceId)!.state, 'applied')
+
+  // (4) restore gives the categories back as they were
+  await restoreSettings({ session, storage, state: await session.sync(), settingsStamp: second.settingsStamp })
+  state = await session.sync()
+  for (const was of rootsBefore) {
+    const now = childCategories(state, childId).find((c) => c.id === was.id)!
+    assert.deepEqual({ tempBlocked: now.base.tempBlocked, tempBlockTime: now.base.tempBlockTime }, { tempBlocked: was.tempBlocked, tempBlockTime: was.tempBlockTime }, now.base.title)
+  }
+  assert.deepEqual(childCategories(state, childId).find((c) => c.base.title === SESSION_CATEGORY_TITLE)?.apps ?? [], [])
+  assert.deepEqual(child(state).urlFilter, before.users.data.find((u) => u.id === childId)!.urlFilter)
+
+  // (5) a parent session token sends no pings: the server answers 400
+  // the mail address allows 2 codes in 5 minutes and this run used them: a session of a second family stands in
+  const other = await api.createFamilyWithSession({
+    mailAuthToken: await mailAuthToken(`session-${mail}`), password: await hashParentPassword(PASSWORD), parentName: 'Session parent', timeZone: TIME_ZONE
+  })
+  await assert.rejects(
+    api.getSettingsApplyStatus({ deviceAuthToken: other.sessionToken, parentId: other.userId, userId: other.userId, settingsStamp: first.settingsStamp }),
+    (ex: unknown) => ex instanceof ApiError && ex.status === 400
+  )
 })
