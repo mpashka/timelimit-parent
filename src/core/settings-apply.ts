@@ -53,11 +53,10 @@ function requireStamp (settingsStamp: string): string {
   return settingsStamp
 }
 
-/** `com.app@SNX1e6` or `com.app@Tablet name` → `com.app@SNX1e6`; a bare package stays for every device. */
+/** `com.app@SNX1e6` or `com.app@Tablet name` → `com.app@SNX1e6`; a bare package is refused, so a closed tablet stays closed entirely. */
 function appRecord (state: FamilyState, child: User, entry: string): string {
   const [packageName, deviceQuery, ...rest] = entry.split('@')
-  if (!packageName || rest.length > 0 || deviceQuery === '') throw new ParentConsoleError(`bad app "${entry}"`, 'write <package>@<device>, e.g. com.duolingo@SNX1e6')
-  if (deviceQuery === undefined) return packageName
+  if (!packageName || rest.length > 0 || !deviceQuery) throw new ParentConsoleError(`bad app "${entry}"`, 'write <package>@<device>, e.g. com.duolingo@SNX1e6; a package without a device is not allowed')
   const device = findDevice(state, deviceQuery)
   if (device.currentUserId !== child.id) {
     throw new ParentConsoleError(`device ${device.deviceId} (${device.name}) is not ${child.name}'s`, 'name a device of the child, see `device list`')
@@ -72,6 +71,12 @@ export function planSettingsApply ({ state, child, apps, urls, settingsStamp }: 
   requireConfirmingServer(state)
   const categories = childCategories(state, child.id)
   const session = categories.find((c) => c.base.title === SESSION_CATEGORY_TITLE)
+  if (session !== undefined && categories.some((c) => c.id === session.base.parentCategoryId)) {
+    throw new ParentConsoleError(
+      `the category "${SESSION_CATEGORY_TITLE}" is not a root category (it has a parent): blocking it would block its parent`,
+      `move "${SESSION_CATEGORY_TITLE}" to the top level (it must be a root category) or rename it`
+    )
+  }
   const sessionCategoryId = session?.id ?? generateId()
   const others = categories.filter((c) => c.id !== sessionCategoryId)
   const records = [...new Set(apps.map((entry) => appRecord(state, child, entry)))]
@@ -184,7 +189,18 @@ export async function applySettings ({ session, storage, state, child, apps, url
 
   await storage.set(snapshotKey(settingsStamp), JSON.stringify(snapshot))
   await storage.set(COUNTER_KEY, JSON.stringify({ ...counter, counter: counter.counter + 1, active: settingsStamp }))
-  await session.push(actions)
+  // The server drops a rejected action and still applies the rest, so a ping goes only after the settings were all accepted.
+  const isPing = (a: SettingsAction) => 'appLogic' in a && a.appLogic.type === 'PING' && a.appLogic.event === 'ping'
+  try {
+    await session.push(actions.filter((a) => !isPing(a)))
+  } catch (e) {
+    if (!(e instanceof ParentConsoleError)) throw e
+    throw new ParentConsoleError(
+      `settings ${settingsStamp} were not accepted in full, no ping was sent: ${e.message}`,
+      `give back what was applied: lock --off --restore ${settingsStamp}`
+    )
+  }
+  await session.push(actions.filter(isPing))
   await storage.set(COUNTER_KEY, JSON.stringify({ counter: counter.counter + 1, last: settingsStamp, active: settingsStamp }))
   return result
 }

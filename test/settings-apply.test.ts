@@ -10,7 +10,7 @@ import { fullStatus } from './helpers.ts'
 
 function fakeServer () {
   const calls: Array<{ path: string, body: any }> = []
-  const server = { status: { ...fullStatus(), apiLevel: 17 } as ServerDataStatus }
+  const server = { status: { ...fullStatus(), apiLevel: 17 } as ServerDataStatus, rejectPush: (_actions: any[]) => false }
   const fetchImpl = (async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname
     const body = JSON.parse(String(init.body))
@@ -19,6 +19,7 @@ function fakeServer () {
     if (path === '/parent/get-settings-apply-status') {
       return Response.json({ applied: false, devices: [{ deviceId: 'devC01', name: 'Tablet', state: 'applied' }, { deviceId: 'devC02', name: 'School tablet', state: 'pending', seen: 1764950400000, seenRounded: true }] })
     }
+    if (path === '/sync/push-actions') return Response.json({ shouldDoFullSync: server.rejectPush(body.actions) })
     return Response.json({ shouldDoFullSync: false })
   }) as typeof fetch
   const storage = new MemoryStorage()
@@ -57,6 +58,40 @@ test('lock --only sends one batch: clear, blocks, session apps, url filter, ping
     ['appLogic', { type: 'PING', deviceId: 'devC01', event: 'ping', token: '000001' }],
     ['appLogic', { type: 'PING', deviceId: 'devC02', event: 'ping', token: '000001' }]
   ])
+})
+
+test('lock --only sends no ping when the server dropped an action of the batch, and keeps the snapshot to restore', async () => {
+  const fake = fakeServer()
+  const isPing = (item: any) => JSON.parse(item.encodedAction).event === 'ping'
+  fake.server.rejectPush = (actions) => actions.some((item) => JSON.parse(item.encodedAction).type === 'ADD_CATEGORY_APPS')
+  await assert.rejects(lock(fake, ['org.school@devC01']), /000001/)
+  assert.equal(fake.pushed().filter(isPing).length, 0)
+  fake.server.rejectPush = () => false
+  const state = await fake.session.sync()
+  const restored = await restoreSettings({ session: fake.session, storage: fake.storage, state, settingsStamp: '000001' })
+  assert.equal(restored.settingsStamp, '000001')
+})
+
+test('lock --only sends pings in a second push after the settings were accepted', async () => {
+  const fake = fakeServer()
+  await lock(fake, ['org.school@devC01'])
+  const pushes = fake.calls.filter((c) => c.path === '/sync/push-actions').map((c) => c.body.actions.map((i: any) => JSON.parse(i.encodedAction).event))
+  assert.equal(pushes.length, 2)
+  assert.deepEqual(pushes[1], ['ping', 'ping'])
+})
+
+test('--only entry without @device is refused', async () => {
+  const fake = fakeServer()
+  await assert.rejects(lock(fake, ['com.duolingo']), /bad app "com.duolingo"/)
+  assert.equal(fake.pushed().length, 0)
+})
+
+test('the session category must be a root category', async () => {
+  const fake = fakeServer()
+  const base = (id: string) => fake.server.status.categoryBase!.find((c) => c.categoryId === id)!
+  fake.server.status.categoryBase!.push({ ...base('allow1'), categoryId: 'sess01', title: SESSION_CATEGORY_TITLE, tempBlocked: false, parentCategoryId: 'study1' })
+  await assert.rejects(lock(fake, ['org.school@devC01']), /root category/)
+  assert.equal(fake.pushed().length, 0)
 })
 
 test('applied asks the server for the child of the snapshot and marks earlier numbers superseded', async () => {

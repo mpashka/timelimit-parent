@@ -349,11 +349,11 @@ test('settings apply: PING from the CLI, PONG from the tablet, applied, a newer 
   // (1) lock --only: the category is blocked, nobody answered yet
   const before = await session.sync()
   const rootsBefore = childCategories(before, childId).map((c) => ({ id: c.id, tempBlocked: c.base.tempBlocked, tempBlockTime: c.base.tempBlockTime }))
-  const first = await apply(['com.e2e.lesson'])
+  const first = await apply([`com.e2e.lesson@${deviceId}`])
   assert.equal(first.settingsStamp, '000001')
   assert.ok(first.devices.includes(deviceId))
   let state = await session.sync()
-  assert.ok(childCategories(state, childId).some((c) => c.base.title === SESSION_CATEGORY_TITLE && c.apps.includes('com.e2e.lesson')))
+  assert.ok(childCategories(state, childId).some((c) => c.base.title === SESSION_CATEGORY_TITLE && c.apps.includes(`com.e2e.lesson@${deviceId}`)))
   assert.ok(childCategories(state, childId).filter((c) => c.base.title !== SESSION_CATEGORY_TITLE).every((c) => c.base.tempBlocked))
   let result = await status(first.settingsStamp)
   assert.equal(result.applied, false)
@@ -374,7 +374,7 @@ test('settings apply: PING from the CLI, PONG from the tablet, applied, a newer 
   // (3) a number this console never issued is refused; the answer to an old number does not confirm a newer one
   await assert.rejects(getSettingsApplyStatus({ session, storage, state, settingsStamp: '000002' }), /no settings 000002/)
   await restoreSettings({ session, storage, state: await session.sync(), settingsStamp: first.settingsStamp })
-  const second = await apply(['com.e2e.lesson'])
+  const second = await apply([`com.e2e.lesson@${deviceId}`])
   assert.equal(second.settingsStamp, '000002')
   result = await status(second.settingsStamp)
   assert.equal(result.devices.find((d) => d.deviceId === deviceId)!.state, 'pending', 'the answer to 000001 does not confirm 000002')
