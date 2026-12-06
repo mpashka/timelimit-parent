@@ -10,6 +10,8 @@ import { ExplainedMark, SubmitButton, Switch, useApp, useBusy, useScreen } from 
 
 const MINUTE = 60000
 
+export const manageCategoryHref = (id: string): string => `#/manage/categories/${encodeURIComponent(id)}`
+
 /** «подробнее» on a category row: the week, the apps and the rules as the tablet keeps them, read-only. */
 export function CategoryDetails () {
   const category = useScreen<CategoryView>()
@@ -17,7 +19,7 @@ export function CategoryDetails () {
   const max = Math.max(1, ...category.week.map((item) => item.ms))
   return (
     <>
-      <p class='muted small'><a href='#/'>Сегодня</a> ›</p>
+      <p class='muted small'><a href='#/view/categories'>Категории</a> ›</p>
       <article class='card'>
         <CategoryTitle category={category} />
         {/* @tag:app-hidden */}

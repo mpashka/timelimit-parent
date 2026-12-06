@@ -157,7 +157,7 @@ export function Devices () {
           </section>
           )
         : null}
-      <button type='button' class={`act ${view.devices.length === 0 ? 'primary wide' : 'wide'}`} onClick={() => { location.hash = '#/device' }}>Подключить планшет</button>
+      <button type='button' class={`act ${view.devices.length === 0 ? 'primary wide' : 'wide'}`} onClick={() => { location.hash = '#/manage/devices/add' }}>Подключить планшет</button>
     </>
   )
 }

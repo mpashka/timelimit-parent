@@ -6,6 +6,9 @@ export type ScheduleKind = 'sleep' | 'study'
 
 export const SCHEDULE_KINDS: ScheduleKind[] = ['sleep', 'study']
 
+/** Window Name of each Schedule Window kind, as the parent reads it. */
+export const WINDOW_NAMES: Record<ScheduleKind, string> = { sleep: 'Сон', study: 'Учёба' }
+
 const EVENING = 18 * 60
 const MORNING = 5 * 60
 const MIDNIGHT_INCLUSIVE = 24 * 60 - 1
@@ -58,4 +61,11 @@ export function dayEnd (bans: Array<{ days: number, start: number, end: number }
   const sleep = sleepWindow(bans, now, timeZone)
   const midnight = timestampAt({ dayOfEpoch: localTime(now, timeZone).dayOfEpoch + 1, minuteOfDay: 0 }, timeZone)
   return { dayEndsAt: sleep !== null && sleep.start > now && sleep.start < midnight + 6 * 3600_000 ? sleep.start : midnight, sleep }
+}
+
+/** When an active ban lets go: its end today, or tomorrow if now is in the evening part of an overnight ban. */
+export function banEndsAt (ban: { start: number, end: number }, now: number, timeZone: string): number {
+  const local = localTime(now, timeZone)
+  const endsTomorrow = ban.start > ban.end && local.minuteOfDay >= ban.start
+  return timestampAt({ dayOfEpoch: local.dayOfEpoch + (endsTomorrow ? 1 : 0), minuteOfDay: ban.end + 1 }, timeZone)
 }

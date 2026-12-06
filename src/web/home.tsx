@@ -3,8 +3,9 @@ import { ALL_DAYS, banEndsAt, clockOf, dailyLimitOf, formatDuration, formatUntil
 import { useState } from 'preact/hooks'
 import { AppIcon, appHref, NewAppRow, ruleText } from './apps.tsx'
 import { statusText } from './devices.tsx'
-import { countAdvancedOpened, readLocal, writeLocal } from './store.ts'
+import { countAdvancedOpened } from './store.ts'
 import { ActionButton, ExplainedMark, RowMenu, useApp, useScreen } from './ui.tsx'
+import { manageCategoryHref } from './category.tsx'
 import { scheduleKind } from '../shared/schedules.ts'
 
 // @tag:parent-console
@@ -14,12 +15,15 @@ const MINUTE = 60000
 /** Less than this a day is noise: such rows wait behind «ещё N — меньше минуты». */
 const NOTICEABLE_MS = MINUTE
 
-type Tab = 'apps' | 'categories'
+export type Tab = 'apps' | 'categories'
 
-/** Time first: what went where today, by app or by category, on all tablets or on one; actions live in the ⋮ of a row. */
-export function Home () {
+/**
+ * Time first: what went where today, by app or by category, on all tablets or on one; actions live in the ⋮ of a row.
+ * ponytail: stands in for View.Apps, View.Devices and Manage.Categories until their own screens come (tim-95, next stages).
+ */
+export function Home ({ initialTab }: { initialTab: Tab }) {
   const view = useScreen<NowView>()
-  const [tab, setTab] = useState<Tab>(readLocal('homeTab') === 'categories' ? 'categories' : 'apps')
+  const [tab, setTab] = useState<Tab>(initialTab)
   const [devicesShown, setDevicesShown] = useState(false)
   const [deviceId, setDeviceId] = useState<string | null>(null)
   const device = view.devices.find((item) => item.deviceId === deviceId) ?? null
@@ -31,7 +35,6 @@ export function Home () {
     ? view.categories.filter((c) => c.depth === 0).reduce((sum, c) => sum + c.usedTodayMs, 0)
     : apps.reduce((sum, app) => sum + app.ms, 0)
   const categories = view.categories.filter((c) => c.depth === 0).map(({ id, title }) => ({ id, title }))
-  const choose = (next: Tab) => { writeLocal('homeTab', next); setTab(next) }
   return (
     <div class='columns'>
       <div>
@@ -61,8 +64,8 @@ export function Home () {
           : null}
         {view.newApps.map((app) => <NewAppRow key={app.packageName} app={app} categories={categories} />)}
         <div class='view-tabs' role='tablist'>
-          <button type='button' role='tab' aria-selected={tab === 'apps'} onClick={() => choose('apps')}>Приложения</button>
-          <button type='button' role='tab' aria-selected={tab === 'categories'} onClick={() => choose('categories')}>Категории</button>
+          <button type='button' role='tab' aria-selected={tab === 'apps'} onClick={() => setTab('apps')}>Приложения</button>
+          <button type='button' role='tab' aria-selected={tab === 'categories'} onClick={() => setTab('categories')}>Категории</button>
         </div>
         {tab === 'apps'
           ? <AppList apps={apps} />
@@ -88,7 +91,7 @@ function DeviceRow ({ device, chosen, choose }: { device: DeviceWithStatus, chos
       </button>
       <RowMenu title={device.name} subtitle={statusText(device)}>
         <button type='button' class='item' onClick={choose}>{chosen ? 'Все планшеты' : 'Что делали на нём'}</button>
-        <a class='item' href='#/tablets'>Настройки планшета ›</a>
+        <a class='item' href='#/manage/devices'>Настройки планшета ›</a>
       </RowMenu>
     </div>
   )
@@ -292,7 +295,7 @@ function CategoryApps ({ category, apps }: { category: CategoryNow, apps: AppTim
       {mode === 'time' && !all && everyApp.length > used.length
         ? <button type='button' class='foot' onClick={() => setAll(true)}>Все приложения категории · {everyApp.length} <span>показать</span></button>
         : null}
-      {mode === 'manage' ? <p class='muted small'><a href={`#/category/${category.id}`} onClick={countAdvancedOpened}>Правила и неделя ›</a></p> : null}
+      {mode === 'manage' ? <p class='muted small'><a href={manageCategoryHref(category.id)} onClick={countAdvancedOpened}>Правила и неделя ›</a></p> : null}
     </div>
   )
 }
@@ -417,11 +420,11 @@ function Allowances () {
 }
 
 /** Until a tablet is connected there is nothing to limit, and that is the first thing to say. */
-function ChildDevices () {
+export function ChildDevices () {
   return (
     <section class='card'>
       <p><b>Детский планшет ещё не подключён</b> — пока ограничивать нечего.</p>
-      <button type='button' class='primary wide act' onClick={() => { location.hash = '#/device' }}>Подключить планшет</button>
+      <button type='button' class='primary wide act' onClick={() => { location.hash = '#/manage/devices/add' }}>Подключить планшет</button>
     </section>
   )
 }
@@ -501,7 +504,7 @@ function CategoryMenu ({ category }: { category: CategoryNow }) {
       {category.limitedByParent && !category.blockedByParent
         ? <div class='item-label'>{parentLimitText(category, title(category.limitedByParent.id))}</div>
         : null}
-      <a class='item' href={`#/category/${category.id}`} onClick={countAdvancedOpened}>Правила и неделя ›</a>
+      <a class='item' href={manageCategoryHref(category.id)} onClick={countAdvancedOpened}>Правила и неделя ›</a>
     </RowMenu>
   )
 }

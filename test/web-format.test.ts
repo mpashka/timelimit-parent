@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseDays } from '../src/shared/time.ts'
-import { banEndsAt, banLabel, BffError, closedByBan, errorText, type FailureKind, formatCountdown, formatDuration, formatUntil, liftStep } from '../src/web/format.ts'
+import { banEndsAt, banLabel, BffError, closedByBan, errorText, type FailureKind, formatCountdown, formatDuration, formatUntil, liftStep, shortUntil } from '../src/web/format.ts'
 import { moscow } from './helpers.ts'
 
 test('durations read as minutes, hours and hours with padded minutes', () => {
@@ -62,4 +62,9 @@ test('a ban closes its categories with every subcategory below them, and nothing
     { id: 'school', parentId: 'education' }
   ]
   assert.deepEqual([...closedByBan(['readers'], categories)].sort(), ['games', 'readers', 'shooters'])
+})
+
+test('a badge shows the clock up to tomorrow, midnight as 24:00 and the weekday further on', () => {
+  const now = moscow(14, 18, 20)
+  assert.deepEqual([moscow(14, 21, 30), moscow(15, 0), moscow(15, 7), moscow(17, 9)].map((at) => shortUntil(at, now, 'Europe/Moscow')), ['21:30', '24:00', '07:00', 'чт 09:00'])
 })

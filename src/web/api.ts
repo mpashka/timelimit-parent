@@ -67,6 +67,24 @@ export interface CategoryNow {
   parentId: string | null
   /** Every app the category holds, whether or not it was used today. */
   appList: AppFace[]
+  row: CategoryRow
+}
+
+/** How View.Categories draws a category: the BFF's `CategoryRow` (src/bff/views.ts). */
+// @tag:category-tree
+export interface CategoryRow {
+  closed: { until: number | null } | null
+  openUntil: number | null
+  remaining: { ms: number, tone: 'ok' | 'low' | 'out', burns: boolean } | null
+  dailyShare: number | null
+  weeklyShare: number | null
+  bonusBudget: boolean
+}
+
+// @tag:ban-schedule
+export interface ScheduleBar {
+  current: { kind: ScheduleKind, end: number } | null
+  next: { kind: ScheduleKind, start: number, end: number } | null
 }
 
 export interface Ban extends BanSpec {
@@ -139,6 +157,8 @@ export interface NowView {
   activeSchedule: ScheduleKind | null
   sleep: { start: number, end: number } | null
   dayEndsAt: number
+  midnight: number
+  scheduleBar: ScheduleBar
 }
 
 // @tag:child-request

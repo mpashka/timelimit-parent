@@ -151,7 +151,7 @@ export function Parents () {
           </form>
           )
         : null}
-      {admin ? <p class='muted small'><a href='#/family-delete'>Удалить семью…</a></p> : null}
+      {admin ? <p class='muted small'><a href='#/family/delete'>Удалить семью…</a></p> : null}
     </>
   )
 }
@@ -206,8 +206,8 @@ export function DeleteFamily () {
   const ready = word.trim().toLowerCase() === DELETE_WORD
   const clientId = googleClientIdOf()
 
-  if (role !== 'admin') return <section class='card'><p>Удалить семью может только админ.</p><a href='#/parents'>← Семья</a></section>
-  if (!me?.mail) return <section class='card'><p>К вашему входу не привязана почта — удаление подтверждается ею. Удалите семью на планшете в режиме родителя.</p><a href='#/parents'>← Семья</a></section>
+  if (role !== 'admin') return <section class='card'><p>Удалить семью может только админ.</p><a href='#/family'>← Семья</a></section>
+  if (!me?.mail) return <section class='card'><p>К вашему входу не привязана почта — удаление подтверждается ею. Удалите семью на планшете в режиме родителя.</p><a href='#/family'>← Семья</a></section>
 
   const deleteWith = async (mailAuthToken: string) => {
     await run({ key: 'family-delete', intent: 'family-delete', body: { word: word.trim(), mailAuthToken }, done: 'Семья удалена' })
@@ -257,7 +257,7 @@ export function DeleteFamily () {
           )
         : null}
       <ErrorBox error={error} />
-      <p><a href='#/parents'>← Не удалять</a></p>
+      <p><a href='#/family'>← Не удалять</a></p>
     </section>
   )
 }

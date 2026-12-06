@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { SCHEDULE_SHAPE_HINT, type ScheduleKind, scheduleKind, scheduleWindow } from '../shared/schedules.ts'
+import { SCHEDULE_SHAPE_HINT, type ScheduleKind, scheduleKind, scheduleWindow, WINDOW_NAMES } from '../shared/schedules.ts'
 import { formatClock, localTime, parseClock, parseUntil } from '../shared/time.ts'
 import type { Ban, BansView } from './api.ts'
 import { ALL_DAYS, type BanSpec, banKey, banLabel, clockAfter, closedByBan, DAY_NAMES, formatUntil, HOUR_MS, liftStep, MINUTE_MAX } from './format.ts'
@@ -20,8 +20,8 @@ const WEEKDAYS = 0b0011111
 
 // @tag:ban-schedule
 const SCHEDULES: Record<ScheduleKind, { title: string, spec: BanSpec }> = {
-  sleep: { title: 'Сон', spec: { days: ALL_DAYS, start: 21 * 60, end: 7 * 60 - 1, hard: true } },
-  study: { title: 'Учёба', spec: { days: WEEKDAYS, start: 8 * 60, end: 14 * 60 - 1, hard: true } }
+  sleep: { title: WINDOW_NAMES.sleep, spec: { days: ALL_DAYS, start: 21 * 60, end: 7 * 60 - 1, hard: true } },
+  study: { title: WINDOW_NAMES.study, spec: { days: WEEKDAYS, start: 8 * 60, end: 14 * 60 - 1, hard: true } }
 }
 
 export function Bans () {

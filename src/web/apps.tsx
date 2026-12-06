@@ -10,7 +10,7 @@ const OWN_LIMITS = [30, 45, 60, 120]
 const WEEKEND = 0b1100000
 const NO_RULE: AppRule = { days: ALL_DAYS, limitMinutes: -1, hidden: false }
 
-export const appHref = (packageName: string): string => `#/app/${encodeURIComponent(packageName)}`
+export const appHref = (packageName: string): string => `#/manage/apps/${encodeURIComponent(packageName)}`
 
 const letter = (title: string): string => (title.replace(/^(com|org|ru|io)\./, '')[0] ?? '?').toUpperCase()
 
@@ -206,7 +206,7 @@ export function AppCard () {
 
   return (
     <>
-      <p class='muted small'><a href='#/apps'>Приложения</a> ›</p>
+      <p class='muted small'><a href='#/manage/apps'>Приложения</a> ›</p>
       <section class='card'>
         <div class='row'>
           <h2><AppIcon app={view} /> {view.title} {view.isNew ? <span class='tag'>новое</span> : null}</h2>

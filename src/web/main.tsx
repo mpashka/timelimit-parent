@@ -1,4 +1,4 @@
-import { render } from 'preact'
+import { type ComponentChildren, render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { type CodeView, type FamilyView, type RequestsView, intent, view, listenChanged, loadWebConfig, signOut, type WebConfig } from './api.ts'
 import { Bans } from './bans.tsx'
@@ -10,6 +10,8 @@ import { roleOf } from '../shared/adult-role.ts'
 import { Requests } from './requests.tsx'
 import { Home } from './home.tsx'
 import { CategoryDetails } from './category.tsx'
+import { Icon, type IconName } from './icons.tsx'
+import { ViewCategories } from './view-categories.tsx'
 import { AddChildForm, AddDevice } from './setup.tsx'
 import { JoinPage } from './join.tsx'
 import { SignIn } from './signin.tsx'
@@ -24,17 +26,76 @@ const SAFETY_RELOAD_MS = 5 * 60 * 1000
 const CLOCK_MS = 30000
 const CODE_SHOWN_MS = 60000
 
-const tabs = [
-  { path: '', title: 'Сегодня', also: ['category'] },
-  { path: 'apps', title: 'Приложения', also: ['app'] },
-  { path: 'bans', title: 'Режимы', also: [] },
-  { path: 'sites', title: 'Сайты', also: [] },
-  { path: 'tablets', title: 'Планшеты', also: ['device'] }
+/** Nav: the same two groups on every screen; `nested` is View.Devices.Apps under View.Devices, `gap` parts Schedules and Sites from the rest. */
+const NAV: Array<{ title: string, icon: IconName, items: Array<{ path: string, title: string, nested?: boolean, gap?: boolean }> }> = [
+  {
+    title: 'Просмотр',
+    icon: 'eye',
+    items: [
+      { path: 'view/categories', title: 'Категории' },
+      { path: 'view/apps', title: 'Приложения' },
+      { path: 'view/devices', title: 'Устройства' },
+      { path: 'view/devices/apps', title: 'Приложения', nested: true }
+    ]
+  },
+  {
+    title: 'Управление',
+    icon: 'sliders',
+    items: [
+      { path: 'manage/categories', title: 'Категории' },
+      { path: 'manage/apps', title: 'Приложения' },
+      { path: 'manage/devices', title: 'Устройства' },
+      { path: 'manage/schedules', title: 'Расписания', gap: true },
+      { path: 'manage/sites', title: 'Сайты' }
+    ]
+  }
 ]
 
-const screenViews: Record<string, string | null> = { '': 'now', bans: 'bans', sites: 'sites', apps: 'apps', tablets: 'devices', device: null, parents: 'parents', 'family-delete': 'parents' }
+const FAMILY = 'family'
 
-const currentRoute = () => location.hash.replace(/^#\/?/, '')
+/** What a route draws: its Nav.Item, the view it loads and the screen. */
+interface Screen { nav: string, view: string | null, body: ComponentChildren }
+
+// ponytail: View.Apps, View.Devices, View.Devices.Apps and Manage.Categories show the old «Сегодня»
+// until their own screens come in the next stages of tim-95
+function screenOf (route: string): Screen {
+  const [, rest] = /^(?:view|manage)\/[a-z]+\/(.+)$/.exec(route) ?? []
+  if (route === 'view/apps' || route === 'view/devices' || route === 'view/devices/apps') return { nav: route, view: 'now', body: <Home key={route} initialTab='apps' /> }
+  if (route === 'manage/categories') return { nav: route, view: 'now', body: <Home key={route} initialTab='categories' /> }
+  if (route.startsWith('manage/categories/')) return { nav: 'manage/categories', view: `category/${rest}`, body: <CategoryDetails /> }
+  if (route === 'manage/apps') return { nav: route, view: 'apps', body: <Apps /> }
+  if (route.startsWith('manage/apps/')) return { nav: 'manage/apps', view: `app/${rest}`, body: <AppCard /> }
+  if (route === 'manage/devices') return { nav: route, view: 'devices', body: <Devices /> }
+  if (route === 'manage/devices/add') return { nav: 'manage/devices', view: null, body: <AddDevice /> }
+  if (route === 'manage/schedules') return { nav: route, view: 'bans', body: <Bans /> }
+  if (route === 'manage/sites') return { nav: route, view: 'sites', body: <Sites /> }
+  if (route === FAMILY) return { nav: FAMILY, view: 'parents', body: <Parents /> }
+  if (route === 'family/delete') return { nav: FAMILY, view: 'parents', body: <DeleteFamily /> }
+  return { nav: 'view/categories', view: 'now', body: <ViewCategories /> }
+}
+
+/** Addresses before the Nav (tim-95): a bookmark or a link in a letter still opens the same screen. */
+const MOVED: Array<[RegExp, string]> = [
+  [/^$/, 'view/categories'],
+  [/^apps$/, 'manage/apps'],
+  [/^app\//, 'manage/apps/'],
+  [/^category\//, 'manage/categories/'],
+  [/^bans$/, 'manage/schedules'],
+  [/^sites$/, 'manage/sites'],
+  [/^tablets$/, 'manage/devices'],
+  [/^device$/, 'manage/devices/add'],
+  [/^parents$/, FAMILY],
+  [/^family-delete$/, 'family/delete']
+]
+
+function currentRoute (): string {
+  const route = location.hash.replace(/^#\/?/, '')
+  const moved = MOVED.find(([from]) => from.test(route))
+  if (moved === undefined) return route
+  const target = route.replace(moved[0], moved[1])
+  history.replaceState(history.state, '', `#/${target}`)
+  return target
+}
 
 function useRoute (): string {
   const [route, setRoute] = useState(currentRoute())
@@ -117,11 +178,12 @@ function Console ({ family, familyStale, revision, reload, leave }: {
   }, [route])
   const toastId = useRef(0)
 
-  const [requested, argument] = route.split('/')
-  const screen = ['bans', 'sites', 'category', 'device', 'apps', 'app', 'tablets', 'parents', 'family-delete'].includes(requested) ? requested : ''
+  const [navOpen, setNavOpen] = useState(false)
+  useEffect(() => { setNavOpen(false) }, [route])
+  const screen = screenOf(route)
   const kids = family.children
   const child = kids.find((kid) => kid.id === childId) ?? kids[0]
-  const viewName = child === undefined && screenViews[screen] !== 'parents' ? null : screen === 'category' ? `category/${argument ?? ''}` : screen === 'app' ? `app/${argument ?? ''}` : screenViews[screen] ?? null
+  const viewName = child === undefined && screen.nav !== FAMILY ? null : screen.view
   const screenView = useView<unknown>(viewName, child?.id, revision)
   const latest = useRef<unknown>(null)
   latest.current = screenView.data
@@ -181,15 +243,13 @@ function Console ({ family, familyStale, revision, reload, leave }: {
   }
 
   if (!child) {
-    const familyScreen = screen === 'parents' || screen === 'family-delete'
+    const familyScreen = screen.nav === FAMILY
     return (
       <App.Provider value={{ family, now, view: screenView.data, pending, run, showError, role }}>
         <main class='page signin'>
-          {familyScreen && screenView.data === null ? <p class='muted'>{screenView.problem ?? 'Загружаем…'}</p> : null}
-          {screen === 'parents' && screenView.data !== null ? <Parents /> : null}
-          {screen === 'family-delete' && screenView.data !== null ? <DeleteFamily /> : null}
+          {familyScreen ? screenView.data === null ? <p class='muted'>{screenView.problem ?? 'Загружаем…'}</p> : screen.body : null}
           {familyScreen ? null : role === 'member' ? <p>В семье пока нет детей — добавит их управляющий или админ.</p> : <AddChildForm run={run} />}
-          <p>{familyScreen ? <a href='#/'>← Назад</a> : <a href='#/parents'>Семья</a>}</p>
+          <p>{familyScreen ? <a href='#/'>← Назад</a> : <a href='#/family'>Семья</a>}</p>
           <button type='button' class='link' onClick={() => void leave()}>Выйти</button>
           <Toast toast={toast} close={() => setToast(null)} />
         </main>
@@ -203,10 +263,21 @@ function Console ({ family, familyStale, revision, reload, leave }: {
     if (confirm('Выйти из веб-админки? Для входа снова понадобится Google-аккаунт или код из письма.')) void leave()
   }
   const waiting = family.waitingRequests?.[child.id] ?? 0
+  // A Nav link pressed while the requests panel is open replaces the panel's history entry, so «back» does not reopen it.
+  const navigate = (event: MouseEvent) => {
+    if (!bellOpen) return
+    event.preventDefault()
+    history.replaceState(null, '', (event.currentTarget as HTMLAnchorElement).getAttribute('href'))
+    setBellOpen(false)
+    dispatchEvent(new HashChangeEvent('hashchange'))
+  }
+  const where = NAV.flatMap((group) => group.items.map((item) => ({ group: group.title, ...item }))).find((item) => item.path === screen.nav)
 
   return (
     <App.Provider value={context}>
       <header class='top'>
+        <button type='button' class='nav-open' aria-label='Разделы' aria-expanded={navOpen} onClick={() => setNavOpen(true)}><Icon name='menu' /></button>
+        <div class='where'>{where ? <><span class='muted small'>{where.group}</span><b>{where.title}</b></> : <b>Семья</b>}</div>
         <div class='who'>
           {kids.length > 1
             ? (
@@ -219,7 +290,6 @@ function Console ({ family, familyStale, revision, reload, leave }: {
               )
             : <h1>{child.name}</h1>}
         </div>
-        {role === 'member' ? null : <ParentCode />}
         <button type='button' class={`bell ${bellOpen ? 'open' : ''}`} aria-expanded={bellOpen} onClick={() => (bellOpen ? closeBell() : openBell())}
           aria-label={waiting > 0 ? `Просьбы: ${waiting} ждёт ответа` : 'Просьбы'}>
           <svg viewBox='0 0 24 24' aria-hidden='true'><path d='M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zm-2 15a2 2 0 0 0 4 0' /></svg>
@@ -229,7 +299,6 @@ function Console ({ family, familyStale, revision, reload, leave }: {
           <summary aria-label='Аккаунт'>⋯</summary>
           <div class='card'>
             <Account parent={parent} serverUrl={family.serverUrl} />
-            <a href='#/parents' onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>Семья</a>
             <button type='button' class='link' onClick={askToLeave}>Выйти</button>
           </div>
         </details>
@@ -241,39 +310,46 @@ function Console ({ family, familyStale, revision, reload, leave }: {
         ? <div class='banner'>Не обновилось: {screenView.problem}. <button type='button' class='link' onClick={reload}>Повторить</button></div>
         : null}
       {family.message ? <div class='banner'>Сообщение сервера: {family.message}</div> : null}
+      <Nav current={screen.nav} open={navOpen} close={() => setNavOpen(false)} navigate={navigate} parentCode={role !== 'member'} />
       <main class='page'>
         {viewName !== null && screenView.data === null
           ? <p class='muted'>{screenView.problem ? <a href='#/'>← На главную</a> : 'Загружаем…'}</p>
-          : (
-            <>
-              {screen === '' ? <Home /> : null}
-              {screen === 'bans' ? <Bans /> : null}
-              {screen === 'sites' ? <Sites /> : null}
-              {screen === 'apps' ? <Apps /> : null}
-              {screen === 'app' ? <AppCard /> : null}
-              {screen === 'tablets' ? <Devices /> : null}
-              {screen === 'category' ? <CategoryDetails /> : null}
-              {screen === 'device' ? <AddDevice /> : null}
-              {screen === 'parents' ? <Parents /> : null}
-              {screen === 'family-delete' ? <DeleteFamily /> : null}
-            </>
-            )}
+          : screen.body}
       </main>
       {bellOpen ? <RequestsPanel childId={child.id} revision={revision + panelRevision} close={closeBell} /> : null}
       <Toast toast={toast} close={() => setToast(null)} />
-      <nav class='tabs'>
-        {tabs.map((tab) => (
-          <a key={tab.path} href={`#/${tab.path}`} onClick={(event) => {
-            if (!bellOpen) return
-            event.preventDefault()
-            history.replaceState(null, '', `#/${tab.path}`)
-            setBellOpen(false)
-            dispatchEvent(new HashChangeEvent('hashchange'))
-          }}
-            aria-current={screen === tab.path || tab.also.includes(screen) ? 'page' : undefined}>{tab.title}</a>
-        ))}
-      </nav>
     </App.Provider>
+  )
+}
+
+/** Nav: a column at the left in a browser, a drawer from the left on a phone; Семья and Parent PIN under the line. */
+function Nav ({ current, open, close, navigate, parentCode }: {
+  current: string, open: boolean, close: () => void, navigate: (event: MouseEvent) => void, parentCode: boolean
+}) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [open])
+  const link = (path: string) => ({ href: `#/${path}`, onClick: navigate, 'aria-current': current === path ? 'page' as const : undefined })
+  return (
+    <>
+      {open ? <div class='scrim nav-scrim' onClick={close} /> : null}
+      <nav class={`nav ${open ? 'open' : ''}`} aria-label='Разделы'>
+        {NAV.map((group) => (
+          <div key={group.title} class='nav-group'>
+            <div class='nav-title'><Icon name={group.icon} />{group.title}</div>
+            {group.items.map((item) => (
+              <a key={item.path} class={`nav-item ${item.nested ? 'nested' : ''} ${item.gap ? 'gap' : ''}`} {...link(item.path)}>{item.title}</a>
+            ))}
+          </div>
+        ))}
+        <hr />
+        <a class='nav-title' {...link(FAMILY)}><Icon name='users' />Семья</a>
+        {parentCode ? <ParentCode /> : null}
+      </nav>
+    </>
   )
 }
 
@@ -306,7 +382,7 @@ function RequestsPanel ({ childId, revision, close }: { childId: string, revisio
 }
 
 /**
- * A key in the header; the six digits show only on a tap and hide after a minute, on a tap elsewhere
+ * A key in the Nav; the six digits show only on a tap and hide after a minute, on a tap elsewhere
  * or when the page goes to the background — a child looking over the shoulder sees no code at rest.
  */
 // @tag:parent-code
@@ -314,9 +390,8 @@ function ParentCode () {
   const [open, setOpen] = useState(false)
   return (
     <div class='code-menu'>
-      <button type='button' class={`bell ${open ? 'open' : ''}`} aria-expanded={open} aria-label='Код родителя'
-        onClick={() => setOpen((value) => !value)}>
-        <svg viewBox='0 0 24 24' aria-hidden='true'><circle cx='8' cy='15' r='4' /><path d='M11 12l8-8M16 7l3 3M14 9l2 2' /></svg>
+      <button type='button' class={`nav-title ${open ? 'open' : ''}`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <Icon name='key' />Код родителя
       </button>
       {open ? <CodePopup close={() => setOpen(false)} /> : null}
     </div>

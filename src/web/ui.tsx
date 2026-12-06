@@ -214,7 +214,8 @@ export function Toast ({ toast, close }: { toast: ToastMessage | null, close: ()
 
 /**
  * The one menu of actions on a row — app, category or tablet alike: a visible ⋮, a popup at the
- * button in a browser and a sheet from the bottom on a phone. Any button or link inside closes it.
+ * button in a browser and a sheet from the bottom on a phone. Any button or link inside closes it,
+ * except inside `.keep-open`, where a button only sets up what the next one does.
  */
 export function RowMenu ({ title, subtitle, children, class: className = '' }: { title: string, subtitle?: string, children: ComponentChildren, class?: string }) {
   const [open, setOpen] = useState(false)
@@ -231,7 +232,10 @@ export function RowMenu ({ title, subtitle, children, class: className = '' }: {
         ? (
           <>
             <div class='scrim menu-scrim' onClick={() => setOpen(false)} />
-            <div class='menu-sheet' role='menu' onClick={(event) => { if ((event.target as HTMLElement).closest('button, a')) setOpen(false) }}>
+            <div class='menu-sheet' role='menu' onClick={(event) => {
+              const target = event.target as HTMLElement
+              if (target.closest('button, a') && !target.closest('.keep-open')) setOpen(false)
+            }}>
               <div class='menu-head'><b>{title}</b>{subtitle ? <div class='muted small'>{subtitle}</div> : null}</div>
               {children}
             </div>
@@ -239,6 +243,28 @@ export function RowMenu ({ title, subtitle, children, class: className = '' }: {
           )
         : null}
     </span>
+  )
+}
+
+/**
+ * The one row of every list in Pane: chevron on the left, a tap opens the row in place under it,
+ * ⋮ on the right holds the Context menu. `depth` indents a subcategory or an app under its row.
+ */
+// @tag:category-tree
+export function ListRow ({ depth = 0, last = false, open, toggle, menu, children, expanded }: {
+  depth?: number, last?: boolean, open: boolean, toggle: () => void, menu: ComponentChildren, children: ComponentChildren, expanded?: ComponentChildren
+}) {
+  return (
+    <>
+      <div class={`list-row ${depth > 0 ? 'branch' : ''} ${last ? 'last' : ''} ${open ? 'open' : ''}`} style={{ '--depth': depth }}>
+        <button type='button' class='line-main' aria-expanded={open} onClick={toggle}>
+          <span class='chev' aria-hidden='true'>›</span>
+          {children}
+        </button>
+        {menu}
+      </div>
+      {open ? expanded : null}
+    </>
   )
 }
 

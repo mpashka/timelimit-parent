@@ -1,15 +1,16 @@
 import type { AppUsageItem, LaunchableAppItem, ParentInvitation } from '../core/api.ts'
+import { isBanActiveAt } from '../core/bans.ts'
 import { appCard, type AppLabels, appTimes, appTitle, deviceStatus, launchablePackages, newApps, packageOf, usageDays } from '../core/apps.ts'
 import { ParentConsoleError } from '../core/errors.ts'
 import { dailyLimitRules } from '../core/operations.ts'
-import { childOverview, findChild, shadowedLimits, usageHistory } from '../core/overview.ts'
+import { type ChildOverview, childOverview, findChild, shadowedLimits, usageHistory } from '../core/overview.ts'
 import { parentCode } from '../core/parent-code.ts'
-import { CATEGORY_HIDDEN, NEW_UI_API_LEVEL, PARENT_SESSION_API_LEVEL, URL_FILTER_API_LEVEL } from '../core/protocol.ts'
+import { ALL_DAYS, CATEGORY_HIDDEN, NEW_UI_API_LEVEL, PARENT_SESSION_API_LEVEL, URL_FILTER_API_LEVEL } from '../core/protocol.ts'
 import { answerCategoryId, requestStatus } from '../core/requests.ts'
 import { defaultScheduleCategories } from '../core/schedules.ts'
 import { childCategories, children, type FamilyState, parents } from '../core/state.ts'
 import { roleOf } from '../shared/adult-role.ts'
-import { dayEnd, scheduleKind } from '../shared/schedules.ts'
+import { banEndsAt, dayEnd, SCHEDULE_KINDS, type ScheduleKind, scheduleKind, scheduleWindow } from '../shared/schedules.ts'
 import { localTime, timestampAt } from '../shared/time.ts'
 
 // @tag:parent-console
@@ -117,9 +118,92 @@ function requireChild (context: ViewContext): string {
   return child.id
 }
 
+/** Which Schedule Window is on now and which comes next: the Schedule Bar of View.Categories. */
+// @tag:ban-schedule
+export interface ScheduleBar {
+  current: { kind: ScheduleKind, end: number } | null
+  next: { kind: ScheduleKind, start: number, end: number } | null
+}
+
+function scheduleBarOf (overview: ChildOverview, now: number): ScheduleBar {
+  const windows = SCHEDULE_KINDS
+    .map((kind) => ({ kind, window: scheduleWindow(kind, overview.bans, now, overview.child.timeZone) }))
+    .flatMap(({ kind, window }) => window === null ? [] : [{ kind, ...window }])
+    .sort((a, b) => a.start - b.start)
+  const current = windows.find((window) => window.start <= now) ?? null
+  const next = current === null ? windows[0] ?? null : null
+  return { current: current && { kind: current.kind, end: current.end }, next }
+}
+
+/** Less Daily Budget left than this shows the hourglass yellow. */
+const LOW_REMAINING_MS = 15 * 60000
+
+/**
+ * A row of View.Categories as drawn: red lock while closed (`until` null — closed for good), green
+ * clock while open past its Schedule Window, hourglass with the Daily Budget left, and the share of
+ * the Daily and Weekly Budget spent for the two bars.
+ */
+// @tag:category-tree
+export interface CategoryRow {
+  closed: { until: number | null } | null
+  openUntil: number | null
+  /** `burns` — the category stays closed past midnight, so what is left is gone with the day. */
+  remaining: { ms: number, tone: 'ok' | 'low' | 'out', burns: boolean } | null
+  dailyShare: number | null
+  weeklyShare: number | null
+  /** Bonus Budget changes something: there is a Daily Budget, or a window extra time gets through closes the category. */
+  bonusBudget: boolean
+}
+
+const isAlways = (ban: { days: number, start: number, end: number }) => ban.days === ALL_DAYS && ban.start === 0 && ban.end === 1439
+
+// @tag:category-tree
+function categoryRows (overview: ChildOverview, now: number, midnight: number): Map<string, CategoryRow> {
+  const timeZone = overview.child.timeZone
+  const tomorrow = localTime(midnight, timeZone)
+  const bans = [...overview.bans, ...overview.legacyBans]
+  const bansOf = (id: string) => bans.filter((ban) => ban.categoryIds.includes(id))
+  const banEnd = (ban: (typeof bans)[number], at: number) => isAlways(ban) ? null : banEndsAt(ban, at, timeZone)
+  const opensAfterMidnight = (id: string): number | null => {
+    const overnight = bansOf(id).find((ban) => isBanActiveAt(ban, tomorrow.dayOfWeek, 0))
+    return overnight === undefined ? midnight : banEnd(overnight, midnight)
+  }
+  const rows = new Map<string, CategoryRow>()
+  for (const category of overview.categories) {
+    const activeBan = bansOf(category.id).find((ban) => ban.activeNow)
+    const weekSpent = category.week !== null && category.week.usedMs >= category.week.limitMs
+    const closedUntil = (): number | null | undefined => {
+      switch (category.blockedNow) {
+        case 'temporarily-blocked': return category.temporarilyBlocked?.until ?? null
+        case 'ban': case 'legacy-blocked-time': return activeBan === undefined ? null : banEnd(activeBan, now)
+        case 'limit-reached': return weekSpent ? timestampAt({ dayOfEpoch: tomorrow.dayOfEpoch + (7 - tomorrow.dayOfWeek) % 7, minuteOfDay: 0 }, timeZone) : opensAfterMidnight(category.id)
+        default: return category.blockedByParent === null ? undefined : rows.get(category.blockedByParent)?.closed?.until ?? null
+      }
+    }
+    const until = closedUntil()
+    const closed = until === undefined ? null : { until }
+    const left = category.limitedByParent?.remainingMs ?? category.remaining?.includingExtraTime ?? null
+    const budget = category.limitNowMs === null ? null : category.limitNowMs + category.extraTimeMs
+    const ownLeft = category.remaining?.includingExtraTime ?? null
+    rows.set(category.id, {
+      closed,
+      openUntil: closed === null ? category.limitsDisabledUntil : null,
+      remaining: left === null
+        ? null
+        : { ms: left, tone: left === 0 ? 'out' : left < LOW_REMAINING_MS ? 'low' : 'ok', burns: closed !== null && (closed.until === null || closed.until >= midnight) },
+      dailyShare: budget === null ? null : budget === 0 ? 1 : Math.min(1, ownLeft === null ? category.usedTodayMs / budget : 1 - ownLeft / budget),
+      weeklyShare: category.week === null ? null : category.week.limitMs === 0 ? 1 : Math.min(1, category.week.usedMs / category.week.limitMs),
+      bonusBudget: category.limitNowMs !== null || (activeBan !== undefined && !activeBan.hard)
+    })
+  }
+  return rows
+}
+
 const viewNow = (context: ViewContext) => {
   const childId = requireChild(context)
   const overview = childOverview(context.state, childId, context.now)
+  const midnight = timestampAt({ dayOfEpoch: overview.dayOfEpoch + 1, minuteOfDay: 0 }, overview.child.timeZone)
+  const rows = categoryRows(overview, context.now, midnight)
   // @tag:app-allowance
   const allowances = (overview.child.appAllowances ?? [])
     .filter((item) => item.until > context.now)
@@ -140,10 +224,13 @@ const viewNow = (context: ViewContext) => {
         ...category,
         usedTodayMs: category.limitNowMs === null ? Math.max(category.usedTodayMs, appsMs) : category.usedTodayMs,
         dailyLimits: own ? dailyLimitRules(own) : [],
+        row: rows.get(category.id)!,
         appList: [...new Set(category.apps.map(packageOf))].map((packageName) => appFace(context, packageName))
       }
     }),
     ...dayEnd(overview.bans, context.now, overview.child.timeZone),
+    midnight,
+    scheduleBar: scheduleBarOf(overview, context.now),
     allowances,
     activeSchedule: overview.bans.filter((ban) => ban.activeNow).map((ban) => scheduleKind(ban)).find((kind) => kind !== null) ?? null,
     ...today,

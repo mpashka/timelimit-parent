@@ -1,8 +1,9 @@
-import { ALL_DAYS, formatClock, localTime, timestampAt } from '../shared/time.ts'
+import { ALL_DAYS, formatClock, localTime } from '../shared/time.ts'
 
 // @tag:parent-console
 
 export { ALL_DAYS }
+export { banEndsAt } from '../shared/schedules.ts'
 export const MINUTE_MAX = 24 * 60 - 1
 
 export const DAY_NAMES = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
@@ -69,13 +70,6 @@ export function closedByBan (categoryIds: string[], categories: Array<{ id: stri
   return closed
 }
 
-/** When an active ban lets go: its end today, or tomorrow if now is in the evening part of an overnight ban. */
-export function banEndsAt (ban: BanSpec, now: number, timeZone: string): number {
-  const local = localTime(now, timeZone)
-  const endsTomorrow = ban.start > ban.end && local.minuteOfDay >= ban.start
-  return timestampAt({ dayOfEpoch: local.dayOfEpoch + (endsTomorrow ? 1 : 0), minuteOfDay: ban.end + 1 }, timeZone)
-}
-
 export function formatUntil (timestamp: number, now: number, timeZone: string): string {
   const target = localTime(timestamp, timeZone)
   const today = localTime(now, timeZone).dayOfEpoch
@@ -83,6 +77,15 @@ export function formatUntil (timestamp: number, now: number, timeZone: string): 
   if (target.dayOfEpoch === today) return `до ${clock}`
   if (target.dayOfEpoch === today + 1) return `до завтра ${clock}`
   return `до ${dayLabel(target.dayOfEpoch)} ${clock}`
+}
+
+/** A badge's time: the clock within today and tomorrow, midnight as «24:00», the weekday further on. */
+export function shortUntil (timestamp: number, now: number, timeZone: string): string {
+  const target = localTime(timestamp, timeZone)
+  const today = localTime(now, timeZone).dayOfEpoch
+  if (target.dayOfEpoch === today + 1 && target.minuteOfDay === 0) return '24:00'
+  const clock = formatClock(target.minuteOfDay)
+  return target.dayOfEpoch <= today + 1 ? clock : `${DAY_NAMES[target.dayOfWeek]} ${clock}`
 }
 
 export function dayLabel (dayOfEpoch: number): string {
