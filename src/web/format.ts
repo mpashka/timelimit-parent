@@ -53,22 +53,6 @@ export const clockAfter = (endInclusive: number): string => endInclusive === MIN
 
 export const banLabel = (ban: BanSpec): string => `${formatClock(ban.start)}–${clockAfter(ban.end)}, ${formatDaysRu(ban.days)}`
 
-export const banKey = (ban: BanSpec): string => `${ban.days}-${ban.start}-${ban.end}-${ban.hard ? 'hard' : 'soft'}`
-
-/** What a ban closes: its own categories and, through them, every subcategory below. */
-export function closedByBan (categoryIds: string[], categories: Array<{ id: string, parentId: string | null }>): Set<string> {
-  const closed = new Set(categoryIds)
-  for (let grew = true; grew;) {
-    grew = false
-    for (const category of categories) {
-      if (category.parentId !== null && closed.has(category.parentId) && !closed.has(category.id)) {
-        closed.add(category.id)
-        grew = true
-      }
-    }
-  }
-  return closed
-}
 
 export function formatUntil (timestamp: number, now: number, timeZone: string): string {
   const target = localTime(timestamp, timeZone)
@@ -173,8 +157,3 @@ export function errorText (ex: unknown): ErrorText {
   }
 }
 
-export const HOUR_MS = 3600000
-const DAY_MS = 24 * HOUR_MS
-
-// @tag:lift-limits
-export const liftStep = (until: number, now: number): number => until - now > DAY_MS ? DAY_MS : HOUR_MS

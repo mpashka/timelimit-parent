@@ -24,11 +24,6 @@ export function scheduleKind ({ start, end }: { start: number, end: number }): S
   return null
 }
 
-export const SCHEDULE_SHAPE_HINT: Record<ScheduleKind, string> = {
-  sleep: 'сон идёт через полночь или до 24:00, начинаясь не раньше 18:00',
-  study: 'учёба лежит внутри дня: начало не раньше 05:00, конец не позже 18:00'
-}
-
 /**
  * The sleep that is on now or starts next, over the next two days. Its start is where «до конца дня»
  * ends (ui-contract, «Решения 2026-09-23»), its end is «до утра». With several sleep bans — one per

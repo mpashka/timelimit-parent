@@ -1,7 +1,6 @@
 import { type ComponentChildren, render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { type CodeView, type FamilyView, type RequestsView, intent, view, listenChanged, loadWebConfig, signOut, type WebConfig } from './api.ts'
-import { Bans } from './bans.tsx'
 import { clockOf, errorText } from './format.ts'
 import { AppCard, Apps } from './apps.tsx'
 import { Devices } from './devices.tsx'
@@ -12,6 +11,8 @@ import { Home } from './home.tsx'
 import { CategoryDetails } from './category.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { ViewCategories } from './view-categories.tsx'
+import { ManageCategories } from './manage-categories.tsx'
+import { ManageSchedules } from './manage-schedules.tsx'
 import { AddChildForm, AddDevice } from './setup.tsx'
 import { JoinPage } from './join.tsx'
 import { SignIn } from './signin.tsx'
@@ -56,18 +57,18 @@ const FAMILY = 'family'
 /** What a route draws: its Nav.Item, the view it loads and the screen. */
 interface Screen { nav: string, view: string | null, body: ComponentChildren }
 
-// ponytail: View.Apps, View.Devices, View.Devices.Apps and Manage.Categories show the old «Сегодня»
+// ponytail: View.Apps, View.Devices and View.Devices.Apps show the old «Сегодня»
 // until their own screens come in the next stages of tim-95
 function screenOf (route: string): Screen {
   const [, rest] = /^(?:view|manage)\/[a-z]+\/(.+)$/.exec(route) ?? []
   if (route === 'view/apps' || route === 'view/devices' || route === 'view/devices/apps') return { nav: route, view: 'now', body: <Home key={route} initialTab='apps' /> }
-  if (route === 'manage/categories') return { nav: route, view: 'now', body: <Home key={route} initialTab='categories' /> }
+  if (route === 'manage/categories') return { nav: route, view: 'categories', body: <ManageCategories /> }
   if (route.startsWith('manage/categories/')) return { nav: 'manage/categories', view: `category/${rest}`, body: <CategoryDetails /> }
   if (route === 'manage/apps') return { nav: route, view: 'apps', body: <Apps /> }
   if (route.startsWith('manage/apps/')) return { nav: 'manage/apps', view: `app/${rest}`, body: <AppCard /> }
   if (route === 'manage/devices') return { nav: route, view: 'devices', body: <Devices /> }
   if (route === 'manage/devices/add') return { nav: 'manage/devices', view: null, body: <AddDevice /> }
-  if (route === 'manage/schedules') return { nav: route, view: 'bans', body: <Bans /> }
+  if (route === 'manage/schedules') return { nav: route, view: 'schedules', body: <ManageSchedules /> }
   if (route === 'manage/sites') return { nav: route, view: 'sites', body: <Sites /> }
   if (route === FAMILY) return { nav: FAMILY, view: 'parents', body: <Parents /> }
   if (route === 'family/delete') return { nav: FAMILY, view: 'parents', body: <DeleteFamily /> }

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import type { Schedules } from '../core/schedule-profiles.ts'
 import type { KeyValueStorage } from '../core/session.ts'
 
 // @tag:parent-console
@@ -50,6 +51,12 @@ const SCHEMA = `
     icon BLOB NOT NULL,
     icon_version TEXT NOT NULL,
     PRIMARY KEY (family_id, package_name)
+  );
+  CREATE TABLE IF NOT EXISTS schedules (
+    family_id TEXT NOT NULL,
+    child_id TEXT NOT NULL,
+    schedules TEXT NOT NULL,
+    PRIMARY KEY (family_id, child_id)
   );
 `
 
@@ -189,6 +196,20 @@ export class BffStore {
     const tablet = this.db.prepare('SELECT icon FROM tablet_apps WHERE family_id = ? AND package_name = ?')
       .get(familyId, packageName) as { icon: Uint8Array } | undefined
     return tablet && { bytes: tablet.icon, type: 'image/png' }
+  }
+
+  // --- Schedule Window и Schedule Profile ребёнка ----------------------------------------
+
+  // @tag:schedule-profile
+  findSchedules (familyId: string, childId: string): Schedules | undefined {
+    const row = this.db.prepare('SELECT schedules FROM schedules WHERE family_id = ? AND child_id = ?').get(familyId, childId) as { schedules: string } | undefined
+    return row && JSON.parse(row.schedules) as Schedules
+  }
+
+  // @tag:schedule-profile
+  saveSchedules (familyId: string, childId: string, schedules: Schedules): void {
+    this.db.prepare('INSERT INTO schedules (family_id, child_id, schedules) VALUES (?, ?, ?) ON CONFLICT (family_id, child_id) DO UPDATE SET schedules = excluded.schedules')
+      .run(familyId, childId, JSON.stringify(schedules))
   }
 
   close (): void {

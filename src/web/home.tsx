@@ -19,7 +19,7 @@ export type Tab = 'apps' | 'categories'
 
 /**
  * Time first: what went where today, by app or by category, on all tablets or on one; actions live in the ⋮ of a row.
- * ponytail: stands in for View.Apps, View.Devices and Manage.Categories until their own screens come (tim-95, next stages).
+ * ponytail: stands in for View.Apps and View.Devices until their own screens come (tim-95, next stages).
  */
 export function Home ({ initialTab }: { initialTab: Tab }) {
   const view = useScreen<NowView>()

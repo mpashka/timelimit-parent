@@ -186,12 +186,43 @@ export interface RequestsView {
 // @tag:parent-code
 export type CodeView = { code: string, validUntil: number } | null
 
-export interface BansView {
+// @tag:schedule-profile
+export interface ScheduleWindow extends BanSpec { id: string, name: string }
+
+/** `covers` — the profiles this one is not softer than; `categoryIds` — the categories it closes, its own and the ones following a parent. */
+// @tag:schedule-profile
+export interface ScheduleProfile { id: string, name: string, windowIds: string[], wholeDay: boolean, covers: string[], categoryIds: string[] }
+
+// @tag:schedule-profile
+export interface SchedulesView {
   child: Person
-  bans: Ban[]
-  legacyBans: Ban[]
-  categories: Array<NamedCategory & { parentId: string | null }>
-  scheduleDefaults: Record<ScheduleKind, string[]>
+  categories: NamedCategory[]
+  windows: ScheduleWindow[]
+  profiles: ScheduleProfile[]
+  defaultProfileId: string
+}
+
+/** `inherit` — follows the parent, `profileId` is then the parent's; `custom` — rules no profile describes, `bans` lists them. */
+// @tag:schedule-profile
+export interface CategoryProfile { kind: 'profile' | 'inherit' | 'custom', profileId: string | null, bans: BanSpec[] }
+
+// @tag:schedule-profile @tag:category-limits
+export interface ManagedCategory {
+  id: string
+  title: string
+  parentId: string | null
+  depth: number
+  hidden: boolean
+  dailyLimits: Array<{ days: number, minutes: number }>
+  weeklyMinutes: number | null
+  profile: CategoryProfile
+  apps: AppFace[]
+}
+
+// @tag:schedule-profile @tag:category-limits
+export interface CategoriesView extends Omit<SchedulesView, 'categories'> {
+  unsortedId: string | null
+  categories: ManagedCategory[]
 }
 
 export interface UrlFilter { enabled: boolean, allow: string[], block: string[] }

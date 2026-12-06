@@ -85,6 +85,7 @@ const isDailyLimit = (rule: ServerRule): boolean => rule.perDay && isWholeDayLim
 const isWeeklyLimit = (rule: ServerRule): boolean => !rule.perDay && isWholeDayLimit(rule) && rule.e === undefined
 
 export const dailyLimitRules = (category: CategoryView): ServerRule[] => category.rules.filter(isDailyLimit)
+export const weeklyLimitRules = (category: CategoryView): ServerRule[] => category.rules.filter(isWeeklyLimit)
 
 /** Undo of `setDailyLimit`: replaces the current whole-day limits of the category by copies of `snapshot`. */
 export function restoreDailyLimits ({ category, snapshot }: { category: CategoryView, snapshot: ServerRule[] }): ParentAction[] {
@@ -125,7 +126,7 @@ export function setDailyLimit ({ category, minutes, days = ALL_DAYS }: { categor
 // @tag:category-limits
 /** Sets (minutes > 0) or removes (minutes = null) the weekly limit of a category: one rule summing the time of all days. */
 export function setWeeklyLimit ({ category, minutes }: { category: CategoryView, minutes: number | null }): ParentAction[] {
-  const actions: ParentAction[] = category.rules.filter(isWeeklyLimit).map((r) => ({ type: 'DELETE_TIMELIMIT_RULE', ruleId: r.id }))
+  const actions: ParentAction[] = weeklyLimitRules(category).map((r) => ({ type: 'DELETE_TIMELIMIT_RULE', ruleId: r.id }))
   if (minutes !== null) {
     if (!(minutes > 0)) throw new ParentConsoleError(`limit must be positive minutes or "off", got ${minutes}`)
     actions.push({

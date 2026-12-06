@@ -1,17 +1,21 @@
 import { deviceSpecifier } from '../core/apps.ts'
-import { addBanActions, type BanSpec, removeBanActions, replaceBanActions } from '../core/bans.ts'
+import type { BanSpec } from '../core/bans.ts'
 import { ParentConsoleError } from '../core/errors.ts'
+import { generateId } from '../core/ids.ts'
 import {
   addChild, allowCategoryUntil, allowChildUntil, blockCategory, grantExtraTime, lockChild,
-  moveApp, renameAdult, renameCategory, renameDevice, revokeExtraTime, setDailyLimit, setUrlFilter, unlockChild
+  moveApp, renameAdult, renameCategory, renameDevice, revokeExtraTime, setDailyLimit, setUrlFilter, setWeeklyLimit, unlockChild
 } from '../core/operations.ts'
-import { childOverview, findCategory, findChild, findDevice } from '../core/overview.ts'
+import { findCategory, findChild, findDevice } from '../core/overview.ts'
 import { answerRequest, setAppAllowance } from '../core/requests.ts'
 import { ALL_DAYS, CATEGORY_HIDDEN, type ParentAction, type UrlFilter } from '../core/protocol.ts'
-import { type ScheduleBan, setScheduleActions } from '../core/schedules.ts'
-import { childCategories, type FamilyState, parents } from '../core/state.ts'
+import {
+  deriveSchedules, effectiveProfile, findProfile, newCategoryRules, profileActions, profileCovers, type ProfileChoice,
+  readProfiles, rememberProfiles, type Schedules, type ScheduleWindow
+} from '../core/schedule-profiles.ts'
+import { type CategoryView, childCategories, type FamilyState, parents } from '../core/state.ts'
 import { findDeviceFlag } from '../shared/device-flags.ts'
-import { SCHEDULE_KINDS, type ScheduleKind } from '../shared/schedules.ts'
+import { labelProblem } from '../shared/label.ts'
 
 // @tag:parent-console
 
@@ -22,6 +26,14 @@ import { SCHEDULE_KINDS, type ScheduleKind } from '../shared/schedules.ts'
 export interface IntentContext {
   state: FamilyState
   now: number
+  /** What the BFF keeps of a child's Schedule Windows and Schedule Profiles; undefined until a parent changed them. */
+  schedulesOf?: (childId: string) => Schedules | undefined
+}
+
+/** The actions to push and, for a change of Schedule Windows or Profiles, what the BFF keeps once they are pushed. */
+export interface IntentResult {
+  actions: ParentAction[]
+  schedules?: { childId: string, schedules: Schedules }
 }
 
 type Body = Record<string, unknown>
@@ -88,7 +100,39 @@ function banSpec (body: Body): BanSpec {
   return spec
 }
 
-const intents: Record<string, (context: IntentContext, body: Body) => ParentAction[]> = {
+// @tag:schedule-profile
+function scheduleScope (context: IntentContext, body: Body) {
+  const childId = child(context, body).id
+  const categories = childCategories(context.state, childId)
+  const schedules = context.schedulesOf?.(childId) ?? deriveSchedules(categories)
+  return { childId, categories, schedules, choices: readProfiles(categories, schedules) }
+}
+
+// @tag:schedule-profile
+function scheduleChange ({ childId, categories, schedules, choices, first = [] }: {
+  childId: string, categories: CategoryView[], schedules: Schedules, choices: Map<string, ProfileChoice>, first?: ParentAction[]
+}): IntentResult {
+  return {
+    actions: [...first, ...profileActions({ categories, schedules, choices })],
+    schedules: { childId, schedules: rememberProfiles(schedules, choices) }
+  }
+}
+
+// @tag:schedule-profile
+function scheduleWindowOf (body: Body, id: string): ScheduleWindow {
+  const name = str(body, 'name')
+  const problem = labelProblem(name)
+  if (problem !== null) throw new BadRequestError(`bad Window Name: ${problem}`, problem)
+  const spec = banSpec(body)
+  if (spec.days === 0) throw new BadRequestError('the window has no days', 'Отметьте хотя бы один день.')
+  if (spec.start === (spec.end + 1) % 1440) throw new BadRequestError('the window has no hours', 'Начало и конец совпадают — выберите разные часы.')
+  return { id, name: name.trim(), ...spec }
+}
+
+const descendantsOf = (categories: CategoryView[], id: string): string[] =>
+  categories.filter((c) => c.base.parentCategoryId === id).flatMap((c) => [c.id, ...descendantsOf(categories, c.id)])
+
+const intents: Record<string, (context: IntentContext, body: Body) => ParentAction[] | IntentResult> = {
   grant: (context, body) => {
     const childId = child(context, body).id
     const minutes = num(body, 'minutes')
@@ -115,52 +159,140 @@ const intents: Record<string, (context: IntentContext, body: Body) => ParentActi
       : lockChild({ state: context.state, child: target, until: optionalNum(body, 'until') })
   },
 
-  'ban-add': (context, body) => {
-    const childId = child(context, body).id
-    const categories = childCategories(context.state, childId)
-    const wanted = strings(body, 'categories')
-    const chosen = wanted.length === 0 ? categories : wanted.map((query) => findCategory(categories, query))
-    return addBanActions(chosen, banSpec(body))
+  // @tag:schedule-profile
+  // null — «как у родителя»: the subcategory follows whatever its parent is closed in
+  'category-profile': (context, body) => {
+    const scope = scheduleScope(context, body)
+    const target = findCategory(scope.categories, str(body, 'category'))
+    const profileId = optionalStr(body, 'profile')
+    const parent = scope.categories.find((c) => c.id === target.base.parentCategoryId)
+    if (profileId === undefined) {
+      if (!parent) throw new BadRequestError(`«${target.base.title}» is a root category: it has no parent to follow`, 'Выберите профиль.')
+      scope.choices.set(target.id, { kind: 'inherit' })
+      return scheduleChange(scope)
+    }
+    const profile = findProfile(scope.schedules, profileId)
+    const parentProfileId = parent ? effectiveProfile(scope.categories, scope.choices, parent.id) : null
+    if (parentProfileId !== null) {
+      const parentProfile = findProfile(scope.schedules, parentProfileId)
+      if (!profileCovers(scope.schedules, profile, parentProfile)) {
+        throw new ParentConsoleError(`«${profile.name}» мягче «${parentProfile.name}» у «${parent!.base.title}»`,
+          `Подкатегория не мягче родителя: выберите «${parentProfile.name}» или строже.`)
+      }
+      if (profileCovers(scope.schedules, parentProfile, profile)) {
+        scope.choices.set(target.id, { kind: 'inherit' })
+        return scheduleChange(scope)
+      }
+    }
+    scope.choices.set(target.id, { kind: 'profile', profileId })
+    return scheduleChange(scope)
   },
 
-  'ban-remove': (context, body) => {
-    const childId = child(context, body).id
-    const overview = childOverview(context.state, childId, context.now)
-    const index = num(body, 'index')
-    const ban = overview.bans[index]
-    if (!ban) throw badRequest(`the child has ${overview.bans.length} bans, no ban number ${index}`)
-    return removeBanActions(ban)
+  // @tag:schedule-profile
+  // without `window` — a new Schedule Window, in no profile yet
+  'schedule-window': (context, body) => {
+    const scope = scheduleScope(context, body)
+    const id = optionalStr(body, 'window')
+    if (id !== undefined && !scope.schedules.windows.some((window) => window.id === id)) throw badRequest(`no Schedule Window ${id}`)
+    const window = scheduleWindowOf(body, id ?? generateId())
+    const windows = id === undefined ? [...scope.schedules.windows, window] : scope.schedules.windows.map((item) => item.id === id ? window : item)
+    return scheduleChange({ ...scope, schedules: { ...scope.schedules, windows } })
   },
 
-  'ban-replace': (context, body) => {
-    const childId = child(context, body).id
-    const categories = childCategories(context.state, childId)
-    const overview = childOverview(context.state, childId, context.now)
-    const index = num(body, 'index')
-    const previous = overview.bans[index]
-    if (!previous) throw badRequest(`the child has ${overview.bans.length} bans, no ban number ${index}`)
-    const wanted = strings(body, 'categories')
-    const chosen = wanted.length === 0 ? categories.map((c) => c.id) : wanted.map((query) => findCategory(categories, query).id)
-    return replaceBanActions({
-      categories,
-      removeRuleIds: previous.ruleRefs.map((ref) => ref.ruleId),
-      ban: banSpec(body),
-      categoryIds: chosen
+  // @tag:schedule-profile
+  'schedule-window-remove': (context, body) => {
+    const scope = scheduleScope(context, body)
+    const id = str(body, 'window')
+    if (!scope.schedules.windows.some((window) => window.id === id)) throw badRequest(`no Schedule Window ${id}`)
+    return scheduleChange({
+      ...scope,
+      schedules: {
+        ...scope.schedules,
+        windows: scope.schedules.windows.filter((window) => window.id !== id),
+        profiles: scope.schedules.profiles.map((profile) => ({ ...profile, windowIds: profile.windowIds.filter((item) => item !== id) }))
+      }
     })
   },
 
-  'schedule-set': (context, body) => {
-    const childId = child(context, body).id
-    const kind = str(body, 'kind') as ScheduleKind
-    if (!SCHEDULE_KINDS.includes(kind)) throw badRequest(`kind must be one of ${SCHEDULE_KINDS.join(', ')}`)
-    const list = body.bans
-    if (!Array.isArray(list)) throw badRequest('bans must be an array')
-    const categories = childCategories(context.state, childId)
-    const wanted = list.map((item): ScheduleBan => {
-      if (typeof item !== 'object' || item === null) throw badRequest('every ban must be an object')
-      return { ...banSpec(item as Body), categoryIds: strings(item as Body, 'categories').map((query) => findCategory(categories, query).id) }
+  // @tag:schedule-profile
+  'schedule-profile': (context, body) => {
+    const scope = scheduleScope(context, body)
+    const profile = findProfile(scope.schedules, str(body, 'profile'))
+    const windowIds = strings(body, 'windows')
+    const unknown = windowIds.find((id) => !scope.schedules.windows.some((window) => window.id === id))
+    if (unknown !== undefined) throw badRequest(`no Schedule Window ${unknown}`)
+    const changed = { ...profile, windowIds, wholeDay: bool(body, 'wholeDay') }
+    return scheduleChange({ ...scope, schedules: { ...scope.schedules, profiles: scope.schedules.profiles.map((item) => item.id === profile.id ? changed : item) } })
+  },
+
+  // @tag:schedule-profile
+  'schedule-default': (context, body) => {
+    const scope = scheduleScope(context, body)
+    const profile = findProfile(scope.schedules, str(body, 'profile'))
+    return { actions: [], schedules: { childId: scope.childId, schedules: rememberProfiles({ ...scope.schedules, defaultProfileId: profile.id }, scope.choices) } }
+  },
+
+  // @tag:schedule-profile @tag:category-limits
+  // a new root category gets the default Schedule Profile at once, a new subcategory follows its parent
+  'category-add': (context, body) => {
+    const scope = scheduleScope(context, body)
+    const title = str(body, 'title')
+    const problem = labelProblem(title)
+    if (problem !== null) throw new BadRequestError(`bad category title: ${problem}`, problem)
+    const parentQuery = optionalStr(body, 'parent')
+    const parent = parentQuery ? findCategory(scope.categories, parentQuery) : null
+    const categoryId = generateId()
+    return {
+      actions: [
+        { type: 'CREATE_CATEGORY', childId: scope.childId, categoryId, title: title.trim() },
+        ...(parent ? [{ type: 'SET_PARENT_CATEGORY', categoryId, parentCategory: parent.id } as const] : newCategoryRules(scope.schedules, scope.schedules.defaultProfileId, categoryId))
+      ],
+      schedules: { childId: scope.childId, schedules: rememberProfiles(scope.schedules, scope.choices) }
+    }
+  },
+
+  // @tag:category-limits
+  // apps of a subcategory go to its parent; of a root one — to Unsorted, where the tablet puts any app without a category
+  'category-remove': (context, body) => {
+    const target = category(context, body, child(context, body).id)
+    const categories = childCategories(context.state, target.base.childId)
+    const subcategories = categories.filter((c) => c.base.parentCategoryId === target.id)
+    if (subcategories.length > 0) {
+      throw new ParentConsoleError(`«${target.base.title}» has subcategories`, `Сначала перенесите или удалите ${subcategories.map((c) => `«${c.base.title}»`).join(', ')}.`)
+    }
+    const unsorted = context.state.users.data.find((user) => user.id === target.base.childId)?.categoryForNotAssignedApps
+    if (target.id === unsorted) throw new ParentConsoleError(`«${target.base.title}» holds new apps`, 'Категорию, куда попадают новые приложения, удалить нельзя.')
+    const parent = categories.find((c) => c.id === target.base.parentCategoryId)
+    return [
+      ...(parent && target.apps.length > 0 ? [{ type: 'ADD_CATEGORY_APPS', categoryId: parent.id, packageNames: target.apps } as const] : []),
+      { type: 'DELETE_CATEGORY', categoryId: target.id }
+    ]
+  },
+
+  // @tag:schedule-profile @tag:category-limits
+  // '' moves to the root; a category that followed its old parent keeps the profile it was closed by
+  'category-move': (context, body) => {
+    const scope = scheduleScope(context, body)
+    const target = findCategory(scope.categories, str(body, 'category'))
+    const parentQuery = body.parent === '' ? '' : str(body, 'parent')
+    const parentId = parentQuery === '' ? '' : findCategory(scope.categories, parentQuery).id
+    if (parentId === target.id || descendantsOf(scope.categories, target.id).includes(parentId)) {
+      throw new ParentConsoleError(`«${target.base.title}» cannot go inside itself`, 'Выберите категорию вне её поддерева.')
+    }
+    const followed = effectiveProfile(scope.categories, scope.choices, target.id)
+    if (scope.choices.get(target.id)?.kind === 'inherit' && followed !== null) scope.choices.set(target.id, { kind: 'profile', profileId: followed })
+    return scheduleChange({
+      ...scope,
+      categories: scope.categories.map((c) => c.id === target.id ? { ...c, base: { ...c.base, parentCategoryId: parentId } } : c),
+      first: [{ type: 'SET_PARENT_CATEGORY', categoryId: target.id, parentCategory: parentId }]
     })
-    return setScheduleActions({ categories, bans: childOverview(context.state, childId, context.now).bans, kind, wanted })
+  },
+
+  // @tag:category-limits
+  'weekly-limit-set': (context, body) => {
+    const childId = child(context, body).id
+    const minutes = body.minutes === null ? null : num(body, 'minutes')
+    return setWeeklyLimit({ category: category(context, body, childId), minutes })
   },
 
   'limit-set': (context, body) => {
@@ -287,13 +419,14 @@ const intents: Record<string, (context: IntentContext, body: Body) => ParentActi
  * ban index from a screen that has moved on — and the cure is always the same, reload the screen.
  * Classifying that as an internal failure would send the person to the logs for their own stale tab.
  */
-export function buildIntent (name: string, context: IntentContext, body: Body): ParentAction[] {
+export function buildIntent (name: string, context: IntentContext, body: Body): IntentResult {
   const build = intents[name]
   if (!build) {
     throw new BadRequestError(`no such intent: ${name}`, `known intents: ${Object.keys(intents).join(', ')}`)
   }
   try {
-    return build(context, body)
+    const result = build(context, body)
+    return Array.isArray(result) ? { actions: result } : result
   } catch (error) {
     if (error instanceof BadRequestError) throw error
     if (error instanceof ParentConsoleError) throw new BadRequestError(error.message, error.hint)

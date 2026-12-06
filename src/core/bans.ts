@@ -50,8 +50,9 @@ function categoryBans (category: CategoryView): Ban[] {
   })
   for (const evening of segments) {
     if (evening.end !== MINUTE_MAX || evening.start === 0 || used.has(evening.id)) continue
-    const morning = segments.find((m) => !used.has(m.id) && m.start === 0 && m.end !== MINUTE_MAX &&
-      m.dayMask === rotateDays(evening.dayMask) && m.extraTime === evening.extraTime)
+    // the shortest morning: a ban from 00:00 to late evening on the same days is a whole day of its own, not this night's end
+    const morning = segments.filter((m) => !used.has(m.id) && m.start === 0 && m.end !== MINUTE_MAX &&
+      m.dayMask === rotateDays(evening.dayMask) && m.extraTime === evening.extraTime).sort((a, b) => a.end - b.end)[0]
     if (morning) {
       used.add(evening.id).add(morning.id)
       result.push(toBan(evening, morning.end, morning))

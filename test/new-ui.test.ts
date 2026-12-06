@@ -58,7 +58,7 @@ test('app card: the week sums both tablets per day, a store section guesses the 
 
 test('an app moved on one tablet goes as <package>@<device> and shows on the card only for that tablet', () => {
   const state = fixtureState()
-  const actions = buildIntent('app-move', { state, now: 0 }, { child: 'child1', package: 'com.game', device: 'devC01', category: 'allow1' })
+  const { actions } = buildIntent('app-move', { state, now: 0 }, { child: 'child1', package: 'com.game', device: 'devC01', category: 'allow1' })
   assert.deepEqual(actions, [{ type: 'ADD_CATEGORY_APPS', categoryId: 'allow1', packageNames: ['com.game@devC01'] }])
   state.categories.allow1.apps.push('com.game@devC01')
   const card = appCard(state, 'child1', 'com.game', 0, null, new Map())
@@ -86,8 +86,8 @@ test('a category title is the parent\'s own text: emoji count as one character, 
 test('a tablet is renamed by its id with the same name check as a category; the same name sends nothing', () => {
   const state = fixtureState()
   const context = { state, now: 0 }
-  assert.deepEqual(buildIntent('device-rename', context, { device: 'devC01', name: ' Планшет Тихона ' }), [{ type: 'UPDATE_DEVICE_NAME', deviceId: 'devC01', name: 'Планшет Тихона' }])
-  assert.deepEqual(buildIntent('device-rename', context, { device: 'devC01', name: 'Tablet' }), [])
+  assert.deepEqual(buildIntent('device-rename', context, { device: 'devC01', name: ' Планшет Тихона ' }).actions, [{ type: 'UPDATE_DEVICE_NAME', deviceId: 'devC01', name: 'Планшет Тихона' }])
+  assert.deepEqual(buildIntent('device-rename', context, { device: 'devC01', name: 'Tablet' }).actions, [])
   assert.throws(() => buildIntent('device-rename', context, { device: 'devC01', name: '  ' }), /bad tablet name/)
 })
 
@@ -95,8 +95,8 @@ test('a tablet is renamed by its id with the same name check as a category; the 
 test('lifting limits off a tablet unassigns it, and the home screen offers it back', () => {
   const state = fixtureState()
   const context = { state, now: 0 }
-  assert.deepEqual(buildIntent('device-assign', context, { device: 'devC01', assigned: false }), [{ type: 'SET_DEVICE_USER', deviceId: 'devC01', userId: '' }])
-  assert.deepEqual(buildIntent('device-assign', context, { device: 'devC01', assigned: true, child: 'child1' }), [{ type: 'SET_DEVICE_USER', deviceId: 'devC01', userId: 'child1' }])
+  assert.deepEqual(buildIntent('device-assign', context, { device: 'devC01', assigned: false }).actions, [{ type: 'SET_DEVICE_USER', deviceId: 'devC01', userId: '' }])
+  assert.deepEqual(buildIntent('device-assign', context, { device: 'devC01', assigned: true, child: 'child1' }).actions, [{ type: 'SET_DEVICE_USER', deviceId: 'devC01', userId: 'child1' }])
   state.devices.data.find((device) => device.deviceId === 'devC01')!.currentUserId = ''
   const home = buildView('now', { state, now: moscow(14, 18, 20), childId: 'child1', serverUrl: '', signedInUserId: 'parnt1' }) as { unassigned: Array<{ deviceId: string }> }
   assert.deepEqual(home.unassigned.map((device) => device.deviceId), ['devC01'])
@@ -173,8 +173,8 @@ test('an app rule keeps the hidden mark when days change, and keeps days when it
   const child = state.users.data.find((user) => user.id === 'child1')!
   child.appRules = [{ packageName: 'com.game', days: 96, limitMinutes: 30, hidden: true, usedDay: 0, usedMs: 0 }]
   const context = { state, now: 0 }
-  assert.deepEqual(buildIntent('app-rule', context, { child: 'child1', package: 'com.game', days: 0, limitMinutes: 30 }),
+  assert.deepEqual(buildIntent('app-rule', context, { child: 'child1', package: 'com.game', days: 0, limitMinutes: 30 }).actions,
     [{ type: 'SET_APP_RULE', userId: 'child1', packageName: 'com.game', days: 0, limitMinutes: 30, hidden: true }])
-  assert.deepEqual(buildIntent('app-rule', context, { child: 'child1', package: 'com.game', hidden: false }),
+  assert.deepEqual(buildIntent('app-rule', context, { child: 'child1', package: 'com.game', hidden: false }).actions,
     [{ type: 'SET_APP_RULE', userId: 'child1', packageName: 'com.game', days: 96, limitMinutes: 30, hidden: false }])
 })

@@ -252,7 +252,20 @@ test('a silent sync server gives the last known view, marked stale', async () =>
 
   server.break(true)
   advance(60_000)
-  const stale = await call('/view/bans?child=child1')
+  const stale = await call('/view/schedules?child=child1')
   assert.equal(stale.status, 200, 'the last known state is still usable')
   assert.equal(typeof stale.body.staleSince, 'number', 'and it says so instead of pretending to be fresh')
+})
+
+// @tag:schedule-profile
+test('Schedule Profiles are kept by the BFF once a parent changes them, and opening the screen keeps nothing', async () => {
+  const server = fakeServer()
+  const { bff, call } = await startBff(server)
+  after(() => bff.close())
+  await call('/signin/session', { mailAuthToken: 'mail-token' })
+  assert.equal((await call('/view/schedules?child=child1')).body.data.defaultProfileId, 'closed')
+  const changed = await call('/intent/schedule-default', { child: 'child1', profile: 'leisure', view: 'schedules' })
+  assert.equal(changed.body.data.defaultProfileId, 'leisure')
+  assert.equal((await call('/view/schedules?child=child1')).body.data.defaultProfileId, 'leisure')
+  assert.ok(!server.calls.some((c) => c.path === '/sync/push-actions'), 'a new default changes no rule')
 })

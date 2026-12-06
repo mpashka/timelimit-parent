@@ -2,13 +2,13 @@ import type { AppUsageItem, LaunchableAppItem, ParentInvitation } from '../core/
 import { isBanActiveAt } from '../core/bans.ts'
 import { appCard, type AppLabels, appTimes, appTitle, deviceStatus, launchablePackages, newApps, packageOf, usageDays } from '../core/apps.ts'
 import { ParentConsoleError } from '../core/errors.ts'
-import { dailyLimitRules } from '../core/operations.ts'
-import { type ChildOverview, childOverview, findChild, shadowedLimits, usageHistory } from '../core/overview.ts'
+import { dailyLimitRules, weeklyLimitRules } from '../core/operations.ts'
+import { categoryDepthOrder, type ChildOverview, childOverview, findChild, shadowedLimits, usageHistory } from '../core/overview.ts'
 import { parentCode } from '../core/parent-code.ts'
 import { ALL_DAYS, CATEGORY_HIDDEN, NEW_UI_API_LEVEL, PARENT_SESSION_API_LEVEL, URL_FILTER_API_LEVEL } from '../core/protocol.ts'
 import { answerCategoryId, requestStatus } from '../core/requests.ts'
-import { defaultScheduleCategories } from '../core/schedules.ts'
-import { childCategories, children, type FamilyState, parents } from '../core/state.ts'
+import { deriveSchedules, effectiveProfile, profileCovers, type ProfileChoice, readProfiles, type Schedules } from '../core/schedule-profiles.ts'
+import { type CategoryView, childCategories, children, type FamilyState, parents } from '../core/state.ts'
 import { roleOf } from '../shared/adult-role.ts'
 import { banEndsAt, dayEnd, SCHEDULE_KINDS, type ScheduleKind, scheduleKind, scheduleWindow } from '../shared/schedules.ts'
 import { localTime, timestampAt } from '../shared/time.ts'
@@ -45,6 +45,8 @@ export interface ViewContext {
   labels?: AppLabels
   /** Addresses invited into the family and not answered yet; `problem` says why the list is missing. */
   invitations?: { items: ParentInvitation[] } | { problem: string }
+  /** What the BFF keeps of a child's Schedule Windows and Schedule Profiles; undefined until a parent changed them. */
+  schedulesOf?: (childId: string) => Schedules | undefined
 }
 
 // @tag:parent-invitation
@@ -60,7 +62,7 @@ export const needsLaunchable = (name: string): boolean => name === 'apps'
 /** Views that draw apps by name and icon. */
 // @tag:app-icon
 export const needsLabels = (name: string): boolean =>
-  ['now', 'apps', 'devices', 'requests'].includes(name) || name.startsWith('app/') || name.startsWith('category/')
+  ['now', 'apps', 'devices', 'requests', 'categories'].includes(name) || name.startsWith('app/') || name.startsWith('category/')
 
 /** Every app the console may show for the child — the only packages worth a name and an icon. */
 // @tag:app-icon
@@ -369,19 +371,6 @@ const viewCode = (context: ViewContext) => {
   return secret ? parentCode(secret, context.now) : null
 }
 
-const viewBans = (context: ViewContext) => {
-  const childId = requireChild(context)
-  const overview = childOverview(context.state, childId, context.now)
-  const categories = childCategories(context.state, childId)
-  return {
-    child: overview.child,
-    bans: overview.bans.map((ban) => ({ ...ban, kind: scheduleKind(ban) })),
-    legacyBans: overview.legacyBans,
-    categories: categories.map(({ id, base }) => ({ id, title: base?.title ?? id, parentId: base?.parentCategoryId || null })),
-    scheduleDefaults: { sleep: defaultScheduleCategories('sleep', categories), study: defaultScheduleCategories('study', categories) }
-  }
-}
-
 const viewSites = (context: ViewContext) => {
   const childId = requireChild(context)
   const child = context.state.users.data.find((user) => user.id === childId)
@@ -415,9 +404,75 @@ const viewParents = (context: ViewContext) => ({
   invitationsProblem: context.invitations && 'problem' in context.invitations ? context.invitations.problem : null
 })
 
+/**
+ * Schedule Windows and Schedule Profiles as Manage shows them, read off the rules — opening a screen
+ * writes nothing. `covers` lists the profiles each one is not softer than; `categoryIds` — the
+ * categories it closes, its own and the ones following a parent.
+ */
+// @tag:schedule-profile
+function schedulesFace (context: ViewContext, childId: string, categories: CategoryView[]) {
+  const schedules = context.schedulesOf?.(childId) ?? deriveSchedules(categories)
+  const choices = readProfiles(categories, schedules)
+  const effective = new Map(categories.map((category) => [category.id, effectiveProfile(categories, choices, category.id)]))
+  return {
+    choices,
+    effective,
+    face: {
+      windows: schedules.windows,
+      profiles: schedules.profiles.map((profile) => ({
+        ...profile,
+        covers: schedules.profiles.filter((other) => profileCovers(schedules, profile, other)).map((other) => other.id),
+        categoryIds: categories.filter((category) => effective.get(category.id) === profile.id).map((category) => category.id)
+      })),
+      defaultProfileId: schedules.defaultProfileId
+    }
+  }
+}
+
+const profileOf = (choice: ProfileChoice | undefined, effective: string | null) => choice?.kind === 'custom'
+  ? { kind: 'custom' as const, profileId: null, bans: choice.bans.map(({ days, start, end, hard }) => ({ days, start, end, hard })) }
+  : { kind: choice?.kind ?? 'inherit', profileId: effective, bans: [] }
+
+// @tag:schedule-profile @tag:category-limits
+const viewCategories = (context: ViewContext) => {
+  const childId = requireChild(context)
+  const categories = childCategories(context.state, childId)
+  const child = context.state.users.data.find((user) => user.id === childId)!
+  const { choices, effective, face } = schedulesFace(context, childId, categories)
+  const ids = new Set(categories.map((category) => category.id))
+  return {
+    child,
+    unsortedId: child.categoryForNotAssignedApps || null,
+    categories: categoryDepthOrder(categories).map(({ category, depth }) => ({
+      id: category.id,
+      title: category.base.title,
+      parentId: ids.has(category.base.parentCategoryId) ? category.base.parentCategoryId : null,
+      depth,
+      hidden: (category.base.flags & CATEGORY_HIDDEN) !== 0, // @tag:app-hidden
+      dailyLimits: dailyLimitRules(category).map((rule) => ({ days: rule.dayMask, minutes: Math.round(rule.maxTime / 60000) })),
+      weeklyMinutes: weeklyLimitRules(category).map((rule) => Math.round(rule.maxTime / 60000))[0] ?? null,
+      profile: profileOf(choices.get(category.id), effective.get(category.id) ?? null),
+      apps: [...new Set(category.apps)].map((packageName) => appFace(context, packageName))
+    })),
+    ...face
+  }
+}
+
+// @tag:schedule-profile
+const viewSchedules = (context: ViewContext) => {
+  const childId = requireChild(context)
+  const categories = childCategories(context.state, childId)
+  return {
+    child: context.state.users.data.find((user) => user.id === childId)!,
+    categories: categoryDepthOrder(categories).map(({ category }) => ({ id: category.id, title: category.base.title })),
+    ...schedulesFace(context, childId, categories).face
+  }
+}
+
 const views: Record<string, (context: ViewContext) => unknown> = {
   now: viewNow,
-  bans: viewBans,
+  categories: viewCategories,
+  schedules: viewSchedules,
   sites: viewSites,
   requests: viewRequests,
   apps: viewApps,

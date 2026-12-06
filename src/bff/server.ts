@@ -6,6 +6,7 @@ import { type FamilyState, parents, toClientStatus } from '../core/state.ts'
 import { type AdultRole, isAdultRole, roleAllows, roleOf, ROLE_TITLES } from '../shared/adult-role.ts'
 import { SyncClient } from '../core/session.ts'
 import { describeFailure, RefusedError, SessionGoneError } from './failures.ts'
+import type { Schedules } from '../core/schedule-profiles.ts'
 import { BadRequestError, buildIntent } from './intents.ts'
 import { type BffStore, type StoredSession } from './store.ts'
 import { usageDays } from '../core/apps.ts'
@@ -256,8 +257,10 @@ export class Bff {
       }
       if (SIGNING_OUT_INTENTS.includes(name)) return null
       if (FAMILY_INTENTS.includes(name)) return client.sync()
-      const actions = buildIntent(name, { state, now: this.now() }, body)
+      const { actions, schedules } = buildIntent(name, { state, now: this.now(), schedulesOf: this.schedulesOf(session) }, body)
       const pushed = await client.push(actions)
+      // @tag:schedule-profile kept only once the server has the rules they describe
+      if (schedules) this.store.saveSchedules(session.familyId, schedules.childId, schedules.schedules)
       this.remember(session.cookieId, pushed.state)
       return pushed.state
     })
@@ -362,8 +365,14 @@ export class Bff {
       now: this.now(),
       childId: url.searchParams.get('child') ?? undefined,
       serverUrl: publicUrl(request) ?? this.api.serverUrl,
-      signedInUserId: session.userId
+      signedInUserId: session.userId,
+      schedulesOf: this.schedulesOf(session)
     }
+  }
+
+  // @tag:schedule-profile
+  private schedulesOf (session: StoredSession): (childId: string) => Schedules | undefined {
+    return (childId) => this.store.findSchedules(session.familyId, childId)
   }
 
   // --- оповещения -------------------------------------------------------------------------

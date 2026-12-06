@@ -10,7 +10,13 @@ const PATHS = {
   hourglass: 'M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9',
   menu: 'M4 6h16M4 12h16M4 18h16',
   chart: 'M5 20V10M12 20V4M19 20v-7',
-  next: 'M5 12h14M13 6l6 6-6 6'
+  next: 'M5 12h14M13 6l6 6-6 6',
+  plus: 'M12 5v14M5 12h14',
+  pencil: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
+  folder: 'M3 6h6l2 2h10v11H3z',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  apps: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'
 }
 
 export type IconName = keyof typeof PATHS
