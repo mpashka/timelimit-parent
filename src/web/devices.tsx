@@ -1,6 +1,6 @@
 import { Fragment } from 'preact'
 import type { DevicesView, DeviceWithStatus } from './api.ts'
-import { clockOf, formatDuration } from './format.ts'
+import { clockOf } from './format.ts'
 import { DEVICE_FLAGS, isFlagIneffective, NOT_DEVICE_OWNER, type DeviceFlag } from '../shared/device-flags.ts'
 import { LABEL_MAX, labelProblem } from '../shared/label.ts'
 import { useState } from 'preact/hooks'
@@ -30,7 +30,6 @@ export function DeviceLine ({ device, assigned }: { device: DeviceWithStatus, as
     <li class='device-line'>
       <i class={device.status.online ? 'dot on' : 'dot'} aria-hidden='true' />
       <div class='grow'>{device.name}<div class='muted small'>{statusText(device)}</div></div>
-      {device.status.todayMs !== null ? <b>{formatDuration(device.status.todayMs)}</b> : null}
       <RowMenu class='act' title={device.name} subtitle={statusText(device)}>
         <button type='button' class='item' onClick={() => setDraft(device.name)}>Переименовать</button>
         {assigned
@@ -146,7 +145,6 @@ export function Devices () {
       <section class='card'>
         <h2>Планшеты {child.name}</h2>
         {view.devices.length === 0 ? <p><b>Детский планшет ещё не подключён</b> — пока ограничивать нечего.</p> : <ul class='plain'>{view.devices.map((device) => <Fragment key={device.deviceId}><DeviceLine device={device} assigned /><DeviceFlags device={device} /></Fragment>)}</ul>}
-        {view.appUsageProblem ? <p class='muted small'>Время за сегодня недоступно: {view.appUsageProblem}</p> : null}
       </section>
       {view.unassigned.length > 0
         ? (
