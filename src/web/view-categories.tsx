@@ -1,11 +1,12 @@
 import { useState } from 'preact/hooks'
-import type { AppTime, CategoryNow, CategoryRow, NowView } from './api.ts'
-import { AppIcon, appHref, NewAppRow } from './apps.tsx'
+import type { CategoryNow, CategoryRow, NowView } from './api.ts'
+import { AppIcon, NewAppRow } from './apps.tsx'
 import { formatDuration, formatUntil, shortUntil } from './format.ts'
 import { manageCategoryHref } from './category.tsx'
-import { ChildDevices } from './home.tsx'
+import { statsHref, WeekStrip } from './day-stats.tsx'
 import { Icon } from './icons.tsx'
-import { ActionButton, ListRow, RowMenu, useApp, useScreen } from './ui.tsx'
+import { ActionButton, Budget, ListRow, RowMenu, useApp, useOpened, useScreen } from './ui.tsx'
+import { AppTimeRow, deviceName } from './view-apps.tsx'
 import { WINDOW_NAMES } from '../shared/schedules.ts'
 
 // @tag:category-tree
@@ -18,8 +19,7 @@ const BONUS_DEFAULT = 15
 /** View.Categories: what is on now, then the category tree with today's time; everything to do is in the ⋮ of a row. */
 export function ViewCategories () {
   const view = useScreen<NowView>()
-  const [opened, setOpened] = useState<string[]>([])
-  const toggle = (key: string) => () => setOpened(opened.includes(key) ? opened.filter((item) => item !== key) : [...opened, key])
+  const [opened, toggle] = useOpened()
   const roots = view.categories.filter((category) => category.depth === 0)
   const total = view.apps === null
     ? roots.reduce((sum, category) => sum + category.usedTodayMs, 0)
@@ -36,10 +36,11 @@ export function ViewCategories () {
       </section>
       <ScheduleBarCard />
       {view.devices.length === 0 ? <ChildDevices /> : null}
+      <UnsortedNotice />
       {view.newApps.map((app) => <NewAppRow key={app.packageName} app={app} categories={roots.map(({ id, title }) => ({ id, title }))} />)}
       <section class='list rows'>
         {view.categories.map((category) => (
-          <ListRow key={category.id} depth={category.depth} last={lastOfSiblings(category)} open={opened.includes(category.id)} toggle={toggle(category.id)}
+          <ListRow key={category.id} depth={category.depth} last={lastOfSiblings(category)} open={opened(category.id)} toggle={toggle(category.id)}
             menu={<CategoryMenu category={category} />}
             expanded={<CategoryApps category={category} opened={opened} toggle={toggle} />}>
             <CategoryLine category={category} />
@@ -51,17 +52,52 @@ export function ViewCategories () {
   )
 }
 
-/** The Schedule Bar: the window on now, or 🕒 till the next one and which it is. */
+/** Until a tablet is connected there is nothing to limit, and that is the first thing to say. */
+function ChildDevices () {
+  return (
+    <section class='card'>
+      <p><b>Детский планшет ещё не подключён</b> — пока ограничивать нечего.</p>
+      <button type='button' class='primary wide act' onClick={() => { location.hash = '#/manage/devices/add' }}>Подключить планшет</button>
+    </section>
+  )
+}
+
+/** Unsorted is meant to stay empty: whatever lands there waits for a parent, and the notice leads to sorting it. */
+function UnsortedNotice () {
+  const view = useScreen<NowView>()
+  const unsorted = view.categories.find((category) => category.id === view.unsortedId)
+  if (unsorted === undefined || unsorted.appList.length === 0) return null
+  const [first] = unsorted.appList
+  return (
+    <a class='card notice' href={`#/manage/apps?category=${encodeURIComponent(unsorted.id)}`}>
+      <AppIcon app={first} />
+      <span class='grow'>
+        {unsorted.appList.length === 1
+          ? <><b>Новое приложение — {first.title}.</b> Пока в {unsorted.title}.</>
+          : <><b>В {unsorted.title} {unsorted.appList.length} приложений</b> — надо рассортировать.</>}
+      </span>
+      <span class='go'>Разложить ›</span>
+    </a>
+  )
+}
+
+/** The Schedule Bar: the window on now, or 🕒 till the next one and which it is; its ⋮ is about the whole child. */
 // @tag:ban-schedule
 function ScheduleBarCard () {
   const { now } = useApp()
   const view = useScreen<NowView>()
   const tz = view.child.timeZone
   const { current, next } = view.scheduleBar
+  const menu = (
+    <RowMenu title={view.child.name} subtitle='всё время ребёнка'>
+      <a class='item' href={statsHref('all')}><span><Icon name='chart' /> Статистика по дням</span>›</a>
+    </RowMenu>
+  )
   if (current !== null) {
     return (
       <section class='card schedule-bar'>
         <span class='window closed'><Icon name='lock' /><b>{WINDOW_NAMES[current.kind]}</b> {formatUntil(current.end, now, tz)}</span>
+        {menu}
       </section>
     )
   }
@@ -74,6 +110,7 @@ function ScheduleBarCard () {
       {next
         ? <span class='window then' title='потом'><Icon name='next' /><b>{WINDOW_NAMES[next.kind]}</b> до {shortUntil(next.end, now, tz)}</span>
         : null}
+      {menu}
     </section>
   )
 }
@@ -83,27 +120,28 @@ function CategoryLine ({ category }: { category: CategoryNow }) {
   return (
     <>
       <span class='grow'>
-        <span class='name category'>{category.title}</span>
+        <span class='title-line'>
+          <span class='name category'>{category.title}</span>
+          <RowBadges row={row} />
+        </span>
         {row.dailyShare !== null ? <Budget share={row.dailyShare} tone={row.remaining?.tone ?? 'ok'} /> : null}
         {row.weeklyShare !== null ? <Budget share={row.weeklyShare} tone='week' /> : null}
       </span>
-      <RowBadges row={row} />
       <span class='value'>{category.usedTodayMs >= MINUTE ? formatDuration(category.usedTodayMs) : '—'}</span>
     </>
   )
 }
 
-const Budget = ({ share, tone }: { share: number, tone: string }) =>
-  <span class={`budget ${tone}`}><i style={{ width: `${Math.round(share * 100)}%` }} /></span>
-
+/** A remainder that burns with the day — closed past midnight — is not shown: it cannot be spent; the lock's hint names it. */
 function RowBadges ({ row }: { row: CategoryRow }) {
   const { now } = useApp()
   const tz = useScreen<NowView>().child.timeZone
+  const burnt = row.remaining?.burns === true && row.remaining.ms > 0 ? ` — остаток ${formatDuration(row.remaining.ms)} сгорит с днём` : ''
   return (
     <span class='badges'>
       {row.closed !== null
         ? (
-          <span class='badge closed' title={row.closed.until === null ? 'закрыто всегда' : `закрыто ${formatUntil(row.closed.until, now, tz)}`}>
+          <span class='badge closed' title={`${row.closed.until === null ? 'закрыто всегда' : `закрыто ${formatUntil(row.closed.until, now, tz)}`}${burnt}`}>
             <Icon name='lock' />{row.closed.until === null ? 'всегда' : shortUntil(row.closed.until, now, tz)}
           </span>
           )
@@ -111,66 +149,36 @@ function RowBadges ({ row }: { row: CategoryRow }) {
       {row.openUntil !== null
         ? <span class='badge open' title={`открыто ${formatUntil(row.openUntil, now, tz)}`}><Icon name='clock' />{shortUntil(row.openUntil, now, tz)}</span>
         : null}
-      {row.remaining !== null
-        ? (
-          <span class={`badge left ${row.remaining.tone} ${row.remaining.burns ? 'burns' : ''}`}
-            title={row.remaining.burns ? 'осталось сегодня — сгорит в полночь' : 'осталось сегодня'}>
-            <Icon name='hourglass' />{formatDuration(row.remaining.ms)}
-          </span>
-          )
+      {row.remaining !== null && (!row.remaining.burns || row.remaining.ms === 0)
+        ? <span class={`badge left ${row.remaining.tone}`} title='осталось сегодня'><Icon name='hourglass' />{formatDuration(row.remaining.ms)}</span>
         : null}
     </span>
   )
 }
 
 /** Inside an open category: its apps used today, the longest first; an open app shows its time per device. */
-function CategoryApps ({ category, opened, toggle }: { category: CategoryNow, opened: string[], toggle: (key: string) => () => void }) {
+function CategoryApps ({ category, opened, toggle }: { category: CategoryNow, opened: (key: string) => boolean, toggle: (key: string) => () => void }) {
   const view = useScreen<NowView>()
+  const week = <WeekStrip scope='category' id={category.id} depth={category.depth + 1} />
   if (view.apps === null) return <p class='rows-note muted small'>Время по приложениям недоступно.</p>
-  const apps = view.apps.filter((app) => app.category?.id === category.id && app.ms >= MINUTE).sort((a, b) => b.ms - a.ms)
-  if (apps.length === 0) return <p class='rows-note muted small'>Сегодня приложения этой категории не открывали.</p>
-  const longest = apps[0].ms
+  // a DeviceOverride puts an app in this category on some devices only: it brings the time of those
+  const apps = view.apps.flatMap((app) => {
+    const here = app.devices.filter((item) => item.category?.id === category.id)
+    const ms = here.reduce((sum, item) => sum + item.ms, 0)
+    return ms >= MINUTE ? [{ app: { ...app, ms, devices: here }, partly: here.length < app.devices.length }] : []
+  }).sort((a, b) => b.app.ms - a.app.ms)
+  if (apps.length === 0) return <>{week}<p class='rows-note muted small'>Сегодня приложения этой категории не открывали.</p></>
   return (
     <>
-      {apps.map((app, index) => {
+      {week}
+      {apps.map(({ app, partly }, index) => {
         const key = `${category.id}/${app.packageName}`
         return (
-          <ListRow key={key} depth={category.depth + 1} last={index === apps.length - 1} open={opened.includes(key)} toggle={toggle(key)}
-            menu={<AppMenu app={app} />} expanded={<AppDevices app={app} depth={category.depth + 2} />}>
-            <AppIcon app={app} />
-            <span class='grow'>
-              <span class='name'>{app.title}</span>
-              <Budget share={app.ms / longest} tone='info' />
-            </span>
-            <span class='value'>{formatDuration(app.ms)}</span>
-          </ListRow>
+          <AppTimeRow key={key} app={app} longest={apps[0].app.ms} depth={category.depth + 1} last={index === apps.length - 1} open={opened(key)} toggle={toggle(key)}
+            note={partly ? `здесь только на «${app.devices.map((item) => deviceName(view.devices, item.deviceId)).join('», «')}»` : undefined} />
         )
       })}
     </>
-  )
-}
-
-function AppDevices ({ app, depth }: { app: AppTime, depth: number }) {
-  const view = useScreen<NowView>()
-  const name = (deviceId: string) => view.devices.find((device) => device.deviceId === deviceId)?.name ?? 'удалённое устройство'
-  return (
-    <>
-      {Object.entries(app.byDevice).filter(([, ms]) => ms >= MINUTE).sort(([, a], [, b]) => b - a).map(([deviceId, ms]) => (
-        <div key={deviceId} class='list-row leaf' style={{ '--depth': depth }}>
-          <span class='grow'>{name(deviceId)}</span>
-          <span class='value'>{formatDuration(ms)}</span>
-        </div>
-      ))}
-    </>
-  )
-}
-
-function AppMenu ({ app }: { app: AppTime }) {
-  return (
-    <RowMenu title={app.title} subtitle={`сегодня ${formatDuration(app.ms)}`}>
-      <a class='item' href={appHref(app.packageName)}><span><Icon name='chart' /> Статистика по дням</span>›</a>
-      <a class='item' href={appHref(app.packageName)}><span><Icon name='sliders' /> Управлять</span>›</a>
-    </RowMenu>
   )
 }
 
@@ -228,7 +236,7 @@ function CategoryMenu ({ category }: { category: CategoryNow }) {
           </>
           )}
       <hr />
-      <a class='item' href={manageCategoryHref(id)}><span><Icon name='chart' /> Статистика по дням</span>›</a>
+      <a class='item' href={statsHref('category', id)}><span><Icon name='chart' /> Статистика по дням</span>›</a>
       <a class='item' href={manageCategoryHref(id)}><span><Icon name='sliders' /> Управлять</span>›</a>
     </RowMenu>
   )

@@ -2,7 +2,6 @@ import { type ComponentChildren, Fragment } from 'preact'
 import { useState } from 'preact/hooks'
 import type { CategoriesView, ManagedCategory, ScheduleProfile } from './api.ts'
 import { AppIcon } from './apps.tsx'
-import { manageCategoryHref } from './category.tsx'
 import { ALL_DAYS, banLabel, formatDaysRu, formatDuration } from './format.ts'
 import { Icon } from './icons.tsx'
 import { LABEL_MAX, labelProblem } from '../shared/label.ts'
@@ -62,18 +61,24 @@ function budgetText (category: ManagedCategory): string {
   return category.weeklyMinutes === null ? daily : `${daily} · ${formatDuration(category.weeklyMinutes * MINUTE)} в неделю`
 }
 
-/** Collapsed: the name, then the Daily and Weekly Budget behind the hourglass and the Schedule Profile behind the clock — no numbers of today. */
+/**
+ * Collapsed: the name, then the Daily and Weekly Budget behind the hourglass and the Schedule Profile behind the clock — no numbers of today.
+ * Unsorted holding apps says so instead of its profile: it is what is left to sort, not what was closed on purpose.
+ */
 function CategoryLine ({ category }: { category: ManagedCategory }) {
   const view = useScreen<CategoriesView>()
   const profile = profileById(view, category.profile.profileId)
+  const toSort = category.id === view.unsortedId && category.apps.length > 0
   return (
     <span class='grow'>
       <span class='name category'>{category.title}</span>
       <span class='facts-line muted small'>
         <span class={category.dailyLimits.length === 0 && category.weeklyMinutes === null ? 'fact none' : 'fact'}><Icon name='hourglass' />{budgetText(category)}</span>
-        {profile?.wholeDay
-          ? <span class='fact closed'><Icon name='lock' />{profile.name}</span>
-          : <span class='fact'><Icon name='clock' />{profile?.name ?? 'свой набор'}</span>}
+        {toSort
+          ? <span class='fact to-sort'><Icon name='apps' />надо рассортировать: {category.apps.length}</span>
+          : profile?.wholeDay
+            ? <span class='fact closed'><Icon name='lock' />{profile.name}</span>
+            : <span class='fact'><Icon name='clock' />{profile?.name ?? 'свой набор'}</span>}
       </span>
     </span>
   )
@@ -310,7 +315,7 @@ function AppsField ({ category }: { category: ManagedCategory }) {
   )
 }
 
-/** Context menu of a category: what is done to it as a whole — move, add a subcategory, its days, its time today, delete. */
+/** Context menu of a category: what is done to it as a whole — move, add a subcategory, delete; its time is in View. */
 function CategoryMenu ({ category, addSubcategory }: { category: ManagedCategory, addSubcategory: () => void }) {
   const { run } = useApp()
   const view = useScreen<CategoriesView>()
@@ -353,7 +358,6 @@ function CategoryMenu ({ category, addSubcategory }: { category: ManagedCategory
         : null}
       <button type='button' class='item' onClick={addSubcategory}><span><Icon name='plus' /> Подкатегория</span></button>
       <hr />
-      <a class='item' href={manageCategoryHref(category.id)}><span><Icon name='chart' /> Статистика по дням</span>›</a>
       <a class='item' href='#/view/categories'><span><Icon name='eye' /> Время</span>›</a>
       <hr />
       <button type='button' class='item closer act' disabled={hasSubcategories || category.id === view.unsortedId} onClick={remove}>

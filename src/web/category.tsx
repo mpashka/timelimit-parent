@@ -1,6 +1,6 @@
 import type { CategoryView } from './api.ts'
 import { AppIcon, appHref } from './apps.tsx'
-import { clockAfter, dayLabel, formatDaysRu, formatDuration, shadowedLimitText } from './format.ts'
+import { clockAfter, formatDaysRu, formatDuration, shadowedLimitText } from './format.ts'
 import { formatClock } from '../shared/time.ts'
 import { useState } from 'preact/hooks'
 import { LABEL_MAX, labelProblem } from '../shared/label.ts'
@@ -12,11 +12,10 @@ const MINUTE = 60000
 
 export const manageCategoryHref = (id: string): string => `#/manage/categories/${encodeURIComponent(id)}`
 
-/** «подробнее» on a category row: the week, the apps and the rules as the tablet keeps them, read-only. */
+/** «подробнее» on a category row: the apps and the rules as the tablet keeps them, read-only; its time is in View. */
 export function CategoryDetails () {
   const category = useScreen<CategoryView>()
   const [whyRule, setWhyRule] = useState<string | null>(null)
-  const max = Math.max(1, ...category.week.map((item) => item.ms))
   return (
     <>
       <p class='muted small'><a href='#/view/categories'>Категории</a> ›</p>
@@ -32,16 +31,6 @@ export function CategoryDetails () {
         })}>
           Скрыть у ребёнка<span class='muted small'>все приложения категории и её подкатегорий, пока родитель не вернёт</span>
         </Switch>
-        <h3>Неделя</h3>
-        <div class='week'>
-          {category.week.map((item) => (
-            <div class='day-bar' key={item.day}>
-              <span class='muted small'>{Math.round(item.ms / MINUTE)}</span>
-              <i style={{ height: `${Math.round(item.ms / max * 100)}%` }} />
-              <span class='muted small'>{dayLabel(item.day).split(' ')[0]}</span>
-            </div>
-          ))}
-        </div>
         <h3>Приложения ({category.apps.length})</h3>
         <ul class='plain'>
           {category.apps.map((app) => <li key={app.packageName}><AppIcon app={app} /> {app.packageName.includes(':') ? app.title : <a href={appHref(app.packageName)}>{app.title}</a>}</li>)}

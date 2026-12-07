@@ -21,7 +21,3 @@ export function clearLocal (): void {
 }
 
 export const forgetLegacySecrets = (): void => LEGACY_KEYS.forEach((key) => localStorage.removeItem(PREFIX + key))
-
-export function countAdvancedOpened (): void {
-  localStorage.setItem('advancedOpened', String(Number(localStorage.getItem('advancedOpened') ?? '0') + 1))
-}

@@ -394,7 +394,6 @@ button.danger { background: var(--danger, #c62828); border-color: var(--danger, 
 .badge.closed, .badge.left.out { background: color-mix(in srgb, var(--deny) 13%, var(--card)); color: var(--deny); }
 .badge.open { background: color-mix(in srgb, var(--ok) 14%, var(--card)); color: var(--ok); }
 .badge.left.low { background: var(--warn-bg); color: var(--warn); }
-.badge.burns { text-decoration: line-through; opacity: .7; }
 .menu-sheet hr { border: none; border-top: 1px solid var(--line); margin: 6px 0; }
 .menu-sheet .item span, .menu-sheet .item-label span { display: inline-flex; align-items: center; gap: 10px; }
 .menu-sheet .item-label.row { display: flex; flex-wrap: nowrap; padding-right: 18px; color: var(--text); font-size: .95rem; }
@@ -441,7 +440,7 @@ button.danger { background: var(--danger, #c62828); border-color: var(--danger, 
 .menu-sheet .submenu { margin: 0 0 4px 30px; border-left: 2px solid var(--line); white-space: pre; }
 .days-pills button { min-width: 44px; min-height: 36px; padding: 2px 8px; }
 .hours { display: inline-flex; align-items: center; gap: 8px; }
-.hours input { width: 7.5rem; font-size: 1.05rem; }
+.hours input { font-size: 1.05rem; }
 table.profiles td, table.profiles th { vertical-align: top; padding: 8px 14px 8px 0; }
 table.profiles td:not(:first-child), table.profiles th:not(:first-child) { text-align: center; }
 table.profiles td:first-child { white-space: normal; min-width: 9rem; }
@@ -454,3 +453,81 @@ table.profiles td.pale input { opacity: .4; }
 }
 .name .when { font-weight: 400; }
 .days-pills { margin: 0; }
+.fact.to-sort, .fact.to-sort .icon { color: var(--warn); }
+
+/* @tag:category-tree — имя строки сжимается последним: значки, которым не хватило места рядом, уходят на вторую строку */
+.title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.title-line .name { flex: 0 1 auto; min-width: 0; }
+.title-line .badges { margin-left: auto; }
+.line-main .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-row > .line-main > .dot { margin-left: 2px; }
+.list-head .big { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.list-head .big small { font-size: .9rem; font-weight: 400; margin-left: 6px; }
+.schedule-bar .row-menu { margin-left: auto; }
+.more-row { color: var(--accent); font-weight: 500; }
+.card.notice { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; border-color: var(--warn); background: var(--warn-bg); }
+.card.notice .grow { flex: 1; min-width: 0; }
+.card.notice .go { color: var(--accent); font-weight: 600; white-space: nowrap; }
+@media (min-width: 900px) {
+  .menu-sheet.up { top: auto; bottom: 40px; }
+}
+@media (max-width: 599px) {
+  .list-row .line-main { padding-left: calc(8px + var(--depth) * 14px); gap: 8px; }
+  .list-row.branch::before { left: calc(var(--depth) * 14px - 4px); width: 6px; }
+  .list-row.leaf { padding-left: calc(28px + var(--depth) * 14px); padding-right: 44px; }
+  .rows .line-main .value { min-width: 3.4rem; }
+  button.more { min-width: 34px; }
+}
+
+/* @tag:app-usage @tag:device-state — View.Apps, View.Devices, View.Devices.Apps: поиск, отбор устройства, точка «в сети» */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.filters .search { flex: 1 1 12rem; margin: 0; }
+.filters select { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.legend { display: flex; align-items: center; gap: 6px; margin: -4px 2px 8px; }
+.legend .dot { display: inline-block; }
+.list-row .dot:not(.on), .legend .dot:not(.on) { background: var(--muted); opacity: .55; }
+.list-row > a.line-main, .list-row > div.line-main:last-child { padding-right: 14px; }
+.device-switch { margin: 0 0 12px; flex-wrap: wrap; }
+.segmented a { flex: 1; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 4px 12px; border-radius: 10px;
+  background: var(--chip); border: 1px solid var(--line); color: var(--text); text-decoration: none; white-space: nowrap; }
+
+/* @tag:day-stats — статистика по дням: по чему, срок «− / +», какие дни, столбики и из чего сложилось */
+.scope-switch { margin: 0 0 8px; }
+.scope-switch button, .day-kind button { min-height: 36px; min-width: 0; padding: 4px 8px; font-size: .9rem; }
+.scope-choice { width: 100%; margin: 0 0 10px; }
+.stats-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+.stats-controls .stepper output { min-width: 6rem; }
+.day-kind { flex: 0 0 auto; overflow: visible; }
+.day-kind button { flex: 0 0 auto; }
+.day-bars { display: flex; align-items: stretch; gap: 6px; height: 160px; margin: 12px 0 14px; }
+.day-bars.dense { gap: 2px; }
+.day-bars .day-bar { flex: 1 1 0; min-width: 0; }
+.day-bars .day-bar span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.day-bars .day-bar i { width: 80%; max-width: 3rem; }
+.day-bars.dense .day-bar i { width: 100%; border-radius: 2px 2px 0 0; }
+.day-bar.weekend i { background: color-mix(in srgb, var(--accent) 60%, var(--card)); }
+.day-bar.today i { opacity: .5; }
+.stats-head { margin-bottom: 6px; }
+
+/* @tag:schedule-profile — Manage.Schedules на телефоне: профиль строкой-карточкой, у галочки — подпись */
+@media (max-width: 599px) {
+  table.profiles, table.profiles tbody { display: block; }
+  table.profiles thead { display: none; }
+  table.profiles tr { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  table.profiles td { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: none; text-align: left !important; }
+  table.profiles td:first-child { flex-basis: 100%; min-width: 0; }
+  table.profiles td[data-label]::before { content: attr(data-label); font-size: .85rem; color: var(--muted); }
+  table.profiles td[data-label] input { order: -1; }
+}
+.hours input { width: 5.5rem; font-variant-numeric: tabular-nums; }
+
+/* @tag:day-stats — в раскрытой строке View: семь маленьких столбиков, нажатие — Статистика по дням */
+.list-row.week-strip { border-top-style: dashed; }
+.week-strip .line-main { min-height: 40px; padding: 4px 14px 4px calc(32px + var(--depth) * 24px); }
+.mini-bars { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; }
+.mini-bars i { width: 6px; min-height: 1px; border-radius: 1px; background: var(--accent); }
+.mini-bars i.today { opacity: .5; }
+.week-strip .go { color: var(--accent); white-space: nowrap; }
+@media (max-width: 599px) {
+  .week-strip .line-main { padding-left: calc(26px + var(--depth) * 14px); }
+}

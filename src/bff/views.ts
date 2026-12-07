@@ -1,9 +1,9 @@
 import type { AppUsageItem, LaunchableAppItem, ParentInvitation } from '../core/api.ts'
 import { isBanActiveAt } from '../core/bans.ts'
-import { appCard, type AppLabels, appTimes, appTitle, deviceStatus, launchablePackages, newApps, packageOf, usageDays } from '../core/apps.ts'
+import { appCard, type AppLabels, type AppTime, appTimes, appTitle, deviceCategoryTimes, deviceStatus, effectiveCategory, launchablePackages, newApps, packageOf, STATS_DAYS, USAGE_DAYS, usageDays } from '../core/apps.ts'
 import { ParentConsoleError } from '../core/errors.ts'
 import { dailyLimitRules, weeklyLimitRules } from '../core/operations.ts'
-import { categoryDepthOrder, type ChildOverview, childOverview, findChild, shadowedLimits, usageHistory } from '../core/overview.ts'
+import { categoryDepthOrder, type ChildOverview, childOverview, findChild, shadowedLimits } from '../core/overview.ts'
 import { parentCode } from '../core/parent-code.ts'
 import { ALL_DAYS, CATEGORY_HIDDEN, NEW_UI_API_LEVEL, PARENT_SESSION_API_LEVEL, URL_FILTER_API_LEVEL } from '../core/protocol.ts'
 import { answerCategoryId, requestStatus } from '../core/requests.ts'
@@ -53,8 +53,12 @@ export interface ViewContext {
 export const needsInvitations = (name: string): boolean => name === 'parents'
 
 /** Views that need `/parent/get-app-usage`; the server answers it separately from the sync status. */
-export const USAGE_VIEWS = ['now', 'apps', 'devices']
-export const needsAppUsage = (name: string): boolean => USAGE_VIEWS.includes(name) || name.startsWith('app/')
+export const USAGE_VIEWS = ['now', 'apps', 'devices', 'stats']
+export const needsAppUsage = (name: string): boolean => USAGE_VIEWS.includes(name)
+
+/** How many days of time per app a view needs: the daily statistics go as far back as the server keeps it. */
+// @tag:day-stats
+export const usageDaysOf = (name: string): number => name === 'stats' ? STATS_DAYS : USAGE_DAYS
 
 // @tag:app-service
 export const needsLaunchable = (name: string): boolean => name === 'apps'
@@ -62,7 +66,7 @@ export const needsLaunchable = (name: string): boolean => name === 'apps'
 /** Views that draw apps by name and icon. */
 // @tag:app-icon
 export const needsLabels = (name: string): boolean =>
-  ['now', 'apps', 'devices', 'requests', 'categories'].includes(name) || name.startsWith('app/') || name.startsWith('category/')
+  ['now', 'apps', 'devices', 'requests', 'categories', 'stats'].includes(name) || name.startsWith('app/') || name.startsWith('category/')
 
 /** Every app the console may show for the child — the only packages worth a name and an icon. */
 // @tag:app-icon
@@ -113,7 +117,10 @@ function devicesOf (context: ViewContext, childId: string) {
     .map((device) => ({ ...device, status: deviceStatus(context.state, device.deviceId, context.now, usage, toDay, labelsOf(context)) }))
 }
 
-const HISTORY_DAYS = 7
+/** View.Devices: each device with its categories today, a category's time being its apps' time on that device. */
+// @tag:category-time
+const devicesToday = (devices: ReturnType<typeof devicesOf>, apps: Array<AppTime & { icon: string | null }> | null) =>
+  devices.map((device) => ({ ...device, categories: apps === null ? null : deviceCategoryTimes(apps, device.deviceId) }))
 
 function requireChild (context: ViewContext): string {
   const child = findChild(context.state, context.childId)
@@ -212,6 +219,7 @@ const viewNow = (context: ViewContext) => {
     .map((item) => ({ ...item, ...appFace(context, item.packageName) }))
   const categoryViews = childCategories(context.state, childId)
   const today = appsToday(context, childId)
+  const week = usageDays(context.state, childId, context.now)
   const descendants = (id: string): string[] =>
     [id, ...overview.categories.filter((item) => item.parentId === id).flatMap((item) => descendants(item.id))]
   return {
@@ -221,7 +229,7 @@ const viewNow = (context: ViewContext) => {
       const ids = new Set(descendants(category.id))
       // @tag:category-time
       // builds before tim-95 recorded a category's time only while a rule of it was active, the app time always
-      const appsMs = (today.apps ?? []).filter((app) => app.category !== null && ids.has(app.category.id)).reduce((sum, app) => sum + app.ms, 0)
+      const appsMs = (today.apps ?? []).flatMap((app) => app.devices).filter((item) => item.category !== null && ids.has(item.category.id)).reduce((sum, item) => sum + item.ms, 0)
       return {
         ...category,
         usedTodayMs: category.limitNowMs === null ? Math.max(category.usedTodayMs, appsMs) : category.usedTodayMs,
@@ -237,7 +245,9 @@ const viewNow = (context: ViewContext) => {
     activeSchedule: overview.bans.filter((ban) => ban.activeNow).map((ban) => scheduleKind(ban)).find((kind) => kind !== null) ?? null,
     ...today,
     appRules: overview.child.appRules ?? [],
-    devices: devicesOf(context, childId),
+    unsortedId: overview.child.categoryForNotAssignedApps || null,
+    devices: devicesToday(devicesOf(context, childId), today.apps),
+    week: { ...week, usage: usageWithCategories(context, childId, week.fromDay, week.toDay) }, // @tag:day-stats
     unassigned: unassignedDevices(context).map(({ deviceId, name }) => ({ deviceId, name }))
   }
 }
@@ -273,7 +283,6 @@ const viewApps = (context: ViewContext) => {
     if (deviceId === undefined) return { ...row(packageName), device: null }
     return { ...row(packageName, isService(packageName, [deviceId])), device: deviceNames.get(deviceId) ?? 'удалённый планшет' }
   }
-  const assigned = new Set(categories.flatMap((category) => category.apps))
   return {
     child,
     newApps: newApps(context.state, childId, labelsOf(context)).map(withIcon(context)),
@@ -284,7 +293,7 @@ const viewApps = (context: ViewContext) => {
         .map(entry)
         .sort((a, b) => b.weekMs - a.weekMs)
     })),
-    other: week.filter((item) => !assigned.has(item.packageName)).map((item) => row(item.packageName)),
+    other: week.filter((item) => item.category === null).map((item) => row(item.packageName)),
     // @tag:app-hidden a hidden package drops out of the tablet's app list, so the rules are the only place it is seen
     hiddenApps: (child.appRules ?? []).filter((rule) => rule.hidden).map((rule) => appFace(context, rule.packageName)),
     appUsageProblem: usageProblem(context),
@@ -297,9 +306,8 @@ const viewApps = (context: ViewContext) => {
 const viewApp = (packageName: string, context: ViewContext) => {
   const childId = requireChild(context)
   return {
-    ...appCard(context.state, childId, packageName, context.now, usageItems(context), labelsOf(context)),
-    icon: iconOf(context, packageName),
-    appUsageProblem: usageProblem(context)
+    ...appCard(context.state, childId, packageName, context.now, labelsOf(context)),
+    icon: iconOf(context, packageName)
   }
 }
 
@@ -462,15 +470,66 @@ const viewCategories = (context: ViewContext) => {
 const viewSchedules = (context: ViewContext) => {
   const childId = requireChild(context)
   const categories = childCategories(context.state, childId)
+  const child = context.state.users.data.find((user) => user.id === childId)!
   return {
-    child: context.state.users.data.find((user) => user.id === childId)!,
+    child,
+    unsortedId: child.categoryForNotAssignedApps || null,
     categories: categoryDepthOrder(categories).map(({ category }) => ({ id: category.id, title: category.base.title })),
     ...schedulesFace(context, childId, categories).face
   }
 }
 
+/** Time per app, device and day of `fromDay..toDay`, each with the category it was counted in on its device. */
+// @tag:day-stats @tag:category-time
+function usageWithCategories (context: ViewContext, childId: string, fromDay: number, toDay: number) {
+  const categoryIdOf = new Map<string, string | null>()
+  const categoryOn = (packageName: string, deviceId: string): string | null => {
+    const key = `${packageName}@${deviceId}`
+    if (!categoryIdOf.has(key)) categoryIdOf.set(key, effectiveCategory(context.state, childId, packageName, deviceId)?.id ?? null)
+    return categoryIdOf.get(key)!
+  }
+  return (usageItems(context) ?? [])
+    .filter((item) => item.day >= fromDay && item.day <= toDay && item.ms > 0)
+    .map((item) => ({ ...item, categoryId: categoryOn(item.packageName, item.deviceId) }))
+}
+
+/**
+ * Statistics by day: time per app per device per day for as long as the server keeps it, each item
+ * with the category it was counted in on its device. The screen picks and sums on its own, so a
+ * change of what or how long is shown needs no request.
+ */
+// @tag:day-stats @tag:category-time
+const viewStats = (context: ViewContext) => {
+  const childId = requireChild(context)
+  const { fromDay, toDay } = usageDays(context.state, childId, context.now, STATS_DAYS)
+  const categories = childCategories(context.state, childId)
+  const ids = new Set(categories.map((category) => category.id))
+  const usage = usageWithCategories(context, childId, fromDay, toDay)
+  const names = new Map(context.state.devices.data.map((device) => [device.deviceId, device.name]))
+  const deviceIds = [...new Set([
+    ...context.state.devices.data.filter((device) => device.currentUserId === childId).map((device) => device.deviceId),
+    ...usage.map((item) => item.deviceId)
+  ])]
+  return {
+    child: context.state.users.data.find((user) => user.id === childId)!,
+    fromDay,
+    toDay,
+    categories: categoryDepthOrder(categories).map(({ category, depth }) => ({
+      id: category.id,
+      title: category.base.title,
+      parentId: ids.has(category.base.parentCategoryId) ? category.base.parentCategoryId : null,
+      depth
+    })),
+    devices: deviceIds.map((deviceId) => ({ deviceId, name: names.get(deviceId) ?? 'удалённое устройство' })),
+    apps: [...new Set(usage.map((item) => item.packageName))].map((packageName) => appFace(context, packageName)),
+    usage,
+    appUsageProblem: usageProblem(context)
+  }
+}
+
 const views: Record<string, (context: ViewContext) => unknown> = {
   now: viewNow,
+  stats: viewStats,
   categories: viewCategories,
   schedules: viewSchedules,
   sites: viewSites,
@@ -492,12 +551,11 @@ export function buildView (name: string, context: ViewContext): unknown {
   return build(context)
 }
 
-/** «подробнее» on a category row: its rules read-only, its apps and its week — what «Лимиты» and «История» used to show. */
+/** «подробнее» on a category row: its rules read-only and its apps; its time is in View. */
 function viewCategory (categoryId: string, context: ViewContext) {
   const category = context.state.categories[categoryId]
   if (!category) throw new ParentConsoleError(`no category with id ${categoryId}`)
   const childId = category.base?.childId
-  const history = childId ? usageHistory(context.state, childId, context.now, HISTORY_DAYS) : null
   return {
     id: category.id,
     title: category.base?.title ?? category.id,
@@ -505,7 +563,6 @@ function viewCategory (categoryId: string, context: ViewContext) {
     parentId: category.base?.parentCategoryId || null,
     rules: category.rules,
     shadowedLimits: childId ? shadowedLimits(childCategories(context.state, childId), category.id) : [],
-    apps: category.apps.map((packageName) => appFace(context, packageName)),
-    week: history === null ? [] : history.days.map((day) => ({ day: day.dayOfEpoch, ms: day.byCategory[category.id] ?? 0 }))
+    apps: category.apps.map((packageName) => appFace(context, packageName))
   }
 }

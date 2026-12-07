@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks'
 import type { ScheduleProfile, SchedulesView, ScheduleWindow } from './api.ts'
-import { clockAfter, DAY_NAMES, formatDaysRu } from './format.ts'
+import { clockAfter, DAY_NAMES, formatDaysRu, readClock } from './format.ts'
 import { Icon } from './icons.tsx'
 import { LABEL_MAX, labelProblem } from '../shared/label.ts'
-import { formatClock, parseClock } from '../shared/time.ts'
+import { formatClock } from '../shared/time.ts'
 import { ListRow, RowMenu, SubmitButton, useApp, useBusy, useScreen } from './ui.tsx'
 
 // @tag:schedule-profile
@@ -74,9 +74,13 @@ function WindowForm ({ window, close }: { window: ScheduleWindow | null, close: 
   const [to, setTo] = useState(clockAfter(initial.end))
   const [hard, setHard] = useState(initial.hard)
   const [phase, wrap] = useBusy()
-  const start = parseClock(from) % 1440
-  const end = (parseClock(to) + 1439) % 1440
-  const problem = labelProblem(name) ?? (days === 0 ? 'Отметьте хотя бы один день.' : start === (end + 1) % 1440 ? 'Начало и конец совпадают.' : null)
+  const startClock = readClock(from)
+  const endClock = readClock(to)
+  const start = (startClock ?? 0) % 1440
+  const end = ((endClock ?? 0) + 1439) % 1440
+  const problem = labelProblem(name) ?? (startClock === null || endClock === null
+    ? 'Часы — как 21:30, от 00:00 до 24:00.'
+    : days === 0 ? 'Отметьте хотя бы один день.' : start === (end + 1) % 1440 ? 'Начало и конец совпадают.' : null)
   const spec = { name: name.trim(), days, start, end, hard }
   const profiles = window ? usedBy(view, window.id).map((profile) => `«${profile.name}»`) : []
   return (
@@ -112,9 +116,9 @@ function WindowForm ({ window, close }: { window: ScheduleWindow | null, close: 
         <div class='field-label'><Icon name='clock' />Часы</div>
         <div class='field-value'>
           <span class='hours'>
-            <input type='time' aria-label='С' required value={from} onInput={(event) => setFrom(event.currentTarget.value || from)} />
+            <ClockInput label='С' value={from} set={setFrom} />
             –
-            <input type='time' aria-label='До' required value={to === '24:00' ? '00:00' : to} onInput={(event) => setTo(event.currentTarget.value || to)} />
+            <ClockInput label='До' value={to} set={setTo} />
           </span>
           {start > end ? <p class='muted small'>Через полночь: закрыто с вечера до утра следующего дня.</p> : null}
         </div>
@@ -139,9 +143,18 @@ function WindowForm ({ window, close }: { window: ScheduleWindow | null, close: 
       <div class='chips'>
         <SubmitButton phase={phase} disabled={problem !== null}>{window ? 'Сохранить' : 'Создать'}</SubmitButton>
         <button type='button' class='link' onClick={close}>Отмена</button>
-        {problem !== null && name !== '' ? <span class='error small'>{problem}</span> : null}
+        {problem !== null && (name !== '' || startClock === null || endClock === null) ? <span class='error small'>{problem}</span> : null}
       </div>
     </form>
+  )
+}
+
+/** Hours in 24-hour form whatever the browser's locale; on leaving the field what was typed is written as HH:MM. */
+function ClockInput ({ label, value, set }: { label: string, value: string, set: (value: string) => void }) {
+  return (
+    <input type='text' inputMode='numeric' autocomplete='off' aria-label={label} placeholder='21:30' maxLength={5} size={5} value={value}
+      onInput={(event) => set(event.currentTarget.value)}
+      onBlur={() => { const minutes = readClock(value); if (minutes !== null) set(minutes === 1440 ? '24:00' : formatClock(minutes)) }} />
   )
 }
 
@@ -167,6 +180,8 @@ function ProfileTable () {
   const { run, pending } = useApp()
   const view = useScreen<SchedulesView>()
   const titles = new Map(view.categories.map((category) => [category.id, category.title]))
+  // Unsorted is not closed on purpose — it is what is left to sort, so it is not listed as one of a profile's categories
+  const named = (profile: ScheduleProfile) => profile.categoryIds.filter((id) => id !== view.unsortedId).map((id) => titles.get(id) ?? id)
   const set = (profile: ScheduleProfile, windowIds: string[], wholeDay: boolean) => void run({
     key: `profile-${profile.id}`,
     intent: 'schedule-profile',
@@ -193,20 +208,20 @@ function ProfileTable () {
               <tr key={profile.id}>
                 <td>
                   <b>{profile.name}</b>
-                  <div class='muted small'>{profile.categoryIds.map((id) => titles.get(id) ?? id).join(', ') || 'нет категорий'}</div>
+                  <div class='muted small'>{named(profile).join(', ') || 'нет категорий'}</div>
                 </td>
                 {view.windows.map((window) => (
-                  <td key={window.id} class={profile.wholeDay ? 'pale' : ''}>
+                  <td key={window.id} class={profile.wholeDay ? 'pale' : ''} data-label={window.name}>
                     <input type='checkbox' aria-label={`${profile.name}: закрыто в «${window.name}»`} disabled={busy || profile.wholeDay}
                       checked={profile.wholeDay || profile.windowIds.includes(window.id)}
                       onChange={(event) => set(profile, event.currentTarget.checked ? [...profile.windowIds, window.id] : profile.windowIds.filter((id) => id !== window.id), false)} />
                   </td>
                 ))}
-                <td>
+                <td data-label='весь день'>
                   <input type='checkbox' aria-label={`${profile.name}: закрыто весь день`} disabled={busy} checked={profile.wholeDay}
                     onChange={(event) => set(profile, profile.windowIds, event.currentTarget.checked)} />
                 </td>
-                <td>
+                <td data-label='по умолчанию'>
                   <input type='radio' name='default-profile' aria-label={`${profile.name} — по умолчанию`} checked={profile.id === view.defaultProfileId}
                     onChange={() => void run({
                       key: 'default-profile',

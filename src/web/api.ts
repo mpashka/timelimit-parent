@@ -105,7 +105,15 @@ export interface AppAllowance { packageName: string, title: string, until: numbe
 // @tag:app-usage @tag:new-app @tag:device-state @tag:app-rule
 export interface DeviceStatus { online: boolean, seen: number | null, app: string | null, todayMs: number | null }
 export interface DeviceWithStatus extends Device { status: DeviceStatus }
-export interface AppTime extends AppFace { ms: number, byDevice: Record<string, number>, category: NamedCategory | null }
+/** `category` — where the app is counted on a device without a DeviceOverride; `devices` — the longest first, each with the category there. */
+export interface AppTime extends AppFace { ms: number, devices: Array<{ deviceId: string, ms: number, category: NamedCategory | null }>, category: NamedCategory | null }
+
+/** A category on one device today: the sum of its apps there; `override` — the app is in it on this device only. */
+// @tag:category-time
+export interface DeviceCategoryTime { category: NamedCategory | null, ms: number, apps: Array<AppTime & { override: boolean }> }
+
+/** `categories` is null while the server gives no time per app. */
+export interface DeviceToday extends DeviceWithStatus { categories: DeviceCategoryTime[] | null }
 export interface NewApp extends AppFace { section: string, installedAt: number, deviceId: string, device: string, guess: string | null }
 export interface AppRule { days: number, limitMinutes: number, hidden: boolean } // @tag:app-hidden
 
@@ -126,13 +134,9 @@ export interface AppCardView extends AppFace {
   isNew: boolean
   category: NamedCategory | null
   categories: NamedCategory[]
-  days: Array<{ day: number, ms: number }> | null
-  todayMs: number | null
-  averageMs: number | null
-  devices: Array<{ deviceId: string, name: string, weekMs: number | null, category: NamedCategory | null }>
+  devices: Array<{ deviceId: string, name: string, category: NamedCategory | null }>
   rule: AppRule | null
   allowanceUntil: number | null
-  appUsageProblem: string | null
 }
 
 export interface DevicesView {
@@ -146,12 +150,16 @@ export interface NowView {
   categories: CategoryNow[]
   bans: Ban[]
   unassignedApps: unknown[] | null
-  devices: DeviceWithStatus[]
+  devices: DeviceToday[]
   unassigned: Array<{ deviceId: string, name: string }> // @tag:lift-limits
   allowances: AppAllowance[]
   apps: AppTime[] | null
   newApps: NewApp[]
   appRules: Array<AppRule & { packageName: string }>
+  /** Unsorted: where new apps land until a parent sorts them. */
+  unsortedId: string | null
+  /** The child's last seven days for the small bars inside an open row, in the shape of the statistics. */
+  week: Pick<StatsView, 'fromDay' | 'toDay' | 'usage'>
   loopholes: Loophole[]
   appUsageProblem: string | null
   activeSchedule: ScheduleKind | null
@@ -196,6 +204,7 @@ export interface ScheduleProfile { id: string, name: string, windowIds: string[]
 // @tag:schedule-profile
 export interface SchedulesView {
   child: Person
+  unsortedId: string | null
   categories: NamedCategory[]
   windows: ScheduleWindow[]
   profiles: ScheduleProfile[]
@@ -225,6 +234,19 @@ export interface CategoriesView extends Omit<SchedulesView, 'categories'> {
   categories: ManagedCategory[]
 }
 
+/** Time per app per device per day for `fromDay..toDay`, each with the category it was counted in on its device. */
+// @tag:day-stats
+export interface StatsView {
+  child: Person
+  fromDay: number
+  toDay: number
+  categories: Array<NamedCategory & { parentId: string | null, depth: number }>
+  devices: Array<{ deviceId: string, name: string }>
+  apps: AppFace[]
+  usage: Array<{ day: number, deviceId: string, packageName: string, categoryId: string | null, ms: number }>
+  appUsageProblem: string | null
+}
+
 export interface UrlFilter { enabled: boolean, allow: string[], block: string[] }
 
 export interface SitesView {
@@ -239,7 +261,6 @@ export interface CategoryView {
   rules: Rule[]
   shadowedLimits: ShadowedLimit[]
   apps: AppFace[]
-  week: Array<{ day: number, ms: number }>
 }
 
 export interface FamilyView {

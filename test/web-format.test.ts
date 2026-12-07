@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseDays } from '../src/shared/time.ts'
-import { banEndsAt, banLabel, BffError, errorText, type FailureKind, formatCountdown, formatDuration, formatUntil, shortUntil } from '../src/web/format.ts'
+import { banEndsAt, banLabel, BffError, errorText, type FailureKind, formatCountdown, formatDuration, formatUntil, readClock, shortUntil } from '../src/web/format.ts'
 import { moscow } from './helpers.ts'
 
 test('durations read as minutes, hours and hours with padded minutes', () => {
@@ -51,4 +51,9 @@ test('countdown shows hours, padded minutes and seconds and stops at zero', () =
 test('a badge shows the clock up to tomorrow, midnight as 24:00 and the weekday further on', () => {
   const now = moscow(14, 18, 20)
   assert.deepEqual([moscow(14, 21, 30), moscow(15, 0), moscow(15, 7), moscow(17, 9)].map((at) => shortUntil(at, now, 'Europe/Moscow')), ['21:30', '24:00', '07:00', 'чт 09:00'])
+})
+
+test('hours are read in 24-hour form whatever is typed: 21:30, 2130, 9, up to 24:00', () => {
+  assert.deepEqual(['21:30', '2130', '9:05', '9', '24:00', ' 06:00 '].map(readClock), [1290, 1290, 545, 540, 1440, 360])
+  assert.deepEqual(['24:01', '9:60', '09:30 PM', '', '123456'].map(readClock), [null, null, null, null, null])
 })

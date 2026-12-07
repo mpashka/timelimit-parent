@@ -38,19 +38,9 @@ test('«вся категория» for an app without one opens the category fo
   assert.deepEqual(answer(), [{ type: 'ANSWER_CHILD_REQUEST', requestId: 'rq0001', answer: 'category', until: 1, word: '' }])
 })
 
-test('app card: the week sums both tablets per day, a store section guesses the family category', () => {
+test('app card: the category of the app, a store section guesses the family category', () => {
   const state = fixtureState()
-  const now = moscow(14, 15)
-  const { toDay } = usageDays(state, 'child1', now)
-  const usage = [
-    { deviceId: 'devC01', day: toDay, packageName: 'com.game', ms: 600000 },
-    { deviceId: 'devX', day: toDay, packageName: 'com.game', ms: 300000 },
-    { deviceId: 'devC01', day: toDay - 1, packageName: 'com.game', ms: 1200000 },
-    { deviceId: 'devC01', day: toDay, packageName: 'other', ms: 999 }
-  ]
-  const card = appCard(state, 'child1', 'com.game', now, usage, new Map())
-  assert.equal(card.todayMs, 900000)
-  assert.equal(card.averageMs, Math.round(2100000 / 7))
+  const card = appCard(state, 'child1', 'com.game', moscow(14, 15), new Map())
   assert.equal(card.category?.id, 'games1')
   assert.equal(guessCategory(state, 'child1', 'game'), 'games1')
   assert.equal(guessCategory(state, 'child1', 'maps'), null)
@@ -61,7 +51,7 @@ test('an app moved on one tablet goes as <package>@<device> and shows on the car
   const { actions } = buildIntent('app-move', { state, now: 0 }, { child: 'child1', package: 'com.game', device: 'devC01', category: 'allow1' })
   assert.deepEqual(actions, [{ type: 'ADD_CATEGORY_APPS', categoryId: 'allow1', packageNames: ['com.game@devC01'] }])
   state.categories.allow1.apps.push('com.game@devC01')
-  const card = appCard(state, 'child1', 'com.game', 0, null, new Map())
+  const card = appCard(state, 'child1', 'com.game', 0, new Map())
   assert.equal(card.category?.id, 'games1')
   assert.deepEqual(card.devices.map((device) => [device.deviceId, device.category?.id ?? null]), [['devC01', 'allow1'], ['devC02', null]])
 })
@@ -141,13 +131,13 @@ test('now view: a category without a limit takes its time from its apps, per tab
   ]
   const view = buildView('now', { state, now, childId: 'child1', serverUrl: '', signedInUserId: 'parent1', appUsage: { items } }) as {
     categories: Array<{ id: string, usedTodayMs: number, limitNowMs: number | null, appList: Array<{ packageName: string }> }>
-    apps: Array<{ packageName: string, byDevice: Record<string, number> }>
+    apps: Array<{ packageName: string, devices: Array<{ deviceId: string, ms: number }> }>
   }
   const allowed = view.categories.find((category) => category.id === 'allow1')!
   assert.equal(allowed.limitNowMs, null)
   assert.equal(allowed.usedTodayMs, 180000)
   assert.deepEqual(allowed.appList.map((app) => app.packageName), ['com.android.dialer'])
-  assert.deepEqual(view.apps.map((app) => [app.packageName, app.byDevice]), [['com.android.dialer', { devC01: 120000, devC02: 60000 }]])
+  assert.deepEqual(view.apps.map((app) => [app.packageName, app.devices.map(({ deviceId, ms }) => [deviceId, ms])]), [['com.android.dialer', [['devC01', 120000], ['devC02', 60000]]]])
 })
 
 // @tag:app-service

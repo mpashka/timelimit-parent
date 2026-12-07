@@ -51,6 +51,18 @@ export function formatDaysRu (mask: number): string {
 
 export const clockAfter = (endInclusive: number): string => endInclusive === MINUTE_MAX ? '24:00' : formatClock(endInclusive + 1)
 
+/**
+ * The hours a parent typed, in minutes of the day: «21:30», «2130», «9:05», «9»; 24:00 is the end of
+ * the day. Null for anything else. A text field, not `type=time`: that one turns «21:30» into
+ * «09:30 PM» in a browser with an English locale.
+ */
+export function readClock (text: string): number | null {
+  const match = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(text.trim())
+  if (match === null) return null
+  const minutes = Number(match[1]) * 60 + Number(match[2] ?? 0)
+  return Number(match[2] ?? 0) < 60 && minutes <= 1440 ? minutes : null
+}
+
 export const banLabel = (ban: BanSpec): string => `${formatClock(ban.start)}–${clockAfter(ban.end)}, ${formatDaysRu(ban.days)}`
 
 

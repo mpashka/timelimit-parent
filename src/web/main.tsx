@@ -7,10 +7,12 @@ import { Devices } from './devices.tsx'
 import { DeleteFamily, Parents } from './parents.tsx'
 import { roleOf } from '../shared/adult-role.ts'
 import { Requests } from './requests.tsx'
-import { Home } from './home.tsx'
 import { CategoryDetails } from './category.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { ViewCategories } from './view-categories.tsx'
+import { ViewApps, ViewDeviceApps } from './view-apps.tsx'
+import { ViewDevices } from './view-devices.tsx'
+import { DayStats, type StatsScope } from './day-stats.tsx'
 import { ManageCategories } from './manage-categories.tsx'
 import { ManageSchedules } from './manage-schedules.tsx'
 import { AddChildForm, AddDevice } from './setup.tsx'
@@ -57,14 +59,24 @@ const FAMILY = 'family'
 /** What a route draws: its Nav.Item, the view it loads and the screen. */
 interface Screen { nav: string, view: string | null, body: ComponentChildren }
 
-// ponytail: View.Apps, View.Devices and View.Devices.Apps show the old «Сегодня»
-// until their own screens come in the next stages of tim-95
-function screenOf (route: string): Screen {
+/** Statistics by day keep the Nav.Item of the list they are opened from. */
+const STATS_NAV: Record<StatsScope, string> = { all: 'view/categories', category: 'view/categories', app: 'view/apps', device: 'view/devices' }
+
+function screenOf (address: string): Screen {
+  const [route] = address.split('?')
   const [, rest] = /^(?:view|manage)\/[a-z]+\/(.+)$/.exec(route) ?? []
-  if (route === 'view/apps' || route === 'view/devices' || route === 'view/devices/apps') return { nav: route, view: 'now', body: <Home key={route} initialTab='apps' /> }
+  if (route === 'view/apps') return { nav: route, view: 'now', body: <ViewApps /> }
+  if (route === 'view/devices') return { nav: route, view: 'now', body: <ViewDevices /> }
+  const deviceApps = /^view\/devices\/apps(?:\/(.+))?$/.exec(route)
+  if (deviceApps) return { nav: 'view/devices/apps', view: 'now', body: <ViewDeviceApps deviceId={deviceApps[1] === undefined ? null : decodeURIComponent(deviceApps[1])} /> }
+  const stats = /^view\/stats(?:\/(all|device|category|app)(?:\/(.+))?)?$/.exec(route)
+  if (stats) {
+    const scope = (stats[1] ?? 'all') as StatsScope
+    return { nav: STATS_NAV[scope], view: 'stats', body: <DayStats scope={scope} id={stats[2] === undefined ? null : decodeURIComponent(stats[2])} /> }
+  }
   if (route === 'manage/categories') return { nav: route, view: 'categories', body: <ManageCategories /> }
   if (route.startsWith('manage/categories/')) return { nav: 'manage/categories', view: `category/${rest}`, body: <CategoryDetails /> }
-  if (route === 'manage/apps') return { nav: route, view: 'apps', body: <Apps /> }
+  if (route === 'manage/apps') return { nav: route, view: 'apps', body: <Apps categoryId={new URLSearchParams(address.split('?')[1] ?? '').get('category')} /> }
   if (route.startsWith('manage/apps/')) return { nav: 'manage/apps', view: `app/${rest}`, body: <AppCard /> }
   if (route === 'manage/devices') return { nav: route, view: 'devices', body: <Devices /> }
   if (route === 'manage/devices/add') return { nav: 'manage/devices', view: null, body: <AddDevice /> }

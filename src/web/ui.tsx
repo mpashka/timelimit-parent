@@ -1,5 +1,5 @@
 import { createContext, type ComponentChildren } from 'preact'
-import { useContext, useEffect, useRef, useState } from 'preact/hooks'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { AdultRole } from '../shared/adult-role.ts'
 import { type FamilyView, type Person, view } from './api.ts'
 import { errorText } from './format.ts'
@@ -219,22 +219,32 @@ export function Toast ({ toast, close }: { toast: ToastMessage | null, close: ()
  */
 export function RowMenu ({ title, subtitle, children, class: className = '' }: { title: string, subtitle?: string, children: ComponentChildren, class?: string }) {
   const [open, setOpen] = useState(false)
+  const [upward, setUpward] = useState(false)
+  const sheet = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   }, [open])
+  // a popup at a low row would hang below the window; it opens upwards when there is more room above
+  useLayoutEffect(() => {
+    if (!open || sheet.current === null || getComputedStyle(sheet.current).position !== 'absolute') return
+    const box = sheet.current.getBoundingClientRect()
+    const button = sheet.current.parentElement!.getBoundingClientRect()
+    setUpward(box.bottom > innerHeight && button.top > innerHeight - button.bottom)
+  }, [open])
+  const close = () => { setOpen(false); setUpward(false) }
   return (
     <span class={`row-menu ${className}`}>
-      <button type='button' class={`more ${open ? 'on' : ''}`} aria-label={`Действия: ${title}`} aria-expanded={open} onClick={() => setOpen(!open)}>⋮</button>
+      <button type='button' class={`more ${open ? 'on' : ''}`} aria-label={`Действия: ${title}`} aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>⋮</button>
       {open
         ? (
           <>
-            <div class='scrim menu-scrim' onClick={() => setOpen(false)} />
-            <div class='menu-sheet' role='menu' onClick={(event) => {
+            <div class='scrim menu-scrim' onClick={close} />
+            <div ref={sheet} class={`menu-sheet ${upward ? 'up' : ''}`} role='menu' onClick={(event) => {
               const target = event.target as HTMLElement
-              if (target.closest('button, a') && !target.closest('.keep-open')) setOpen(false)
+              if (target.closest('button, a') && !target.closest('.keep-open')) close()
             }}>
               <div class='menu-head'><b>{title}</b>{subtitle ? <div class='muted small'>{subtitle}</div> : null}</div>
               {children}
@@ -246,26 +256,46 @@ export function RowMenu ({ title, subtitle, children, class: className = '' }: {
   )
 }
 
+/** A bar under a row's name: `share` of the track filled; `info` — grey, only for comparison, no limit behind it. */
+export const Budget = ({ share, tone }: { share: number, tone: string }) =>
+  <span class={`budget ${tone}`}><i style={{ width: `${Math.round(share * 100)}%` }} /></span>
+
+/** The tail of a long list behind one line: how many more, and a press shows them. */
+export function ShowMore ({ hidden, show }: { hidden: number, show: () => void }) {
+  if (hidden <= 0) return null
+  return <button type='button' class='list-row add-row more-row' onClick={show}>Ещё {hidden} · показать</button>
+}
+
 /**
  * The one row of every list in Pane: chevron on the left, a tap opens the row in place under it,
  * ⋮ on the right holds the Context menu. `depth` indents a subcategory or an app under its row.
  */
 // @tag:category-tree
-export function ListRow ({ depth = 0, last = false, open, toggle, menu, children, expanded }: {
-  depth?: number, last?: boolean, open: boolean, toggle: () => void, menu: ComponentChildren, children: ComponentChildren, expanded?: ComponentChildren
+export function ListRow ({ depth = 0, last = false, open = false, toggle, menu, children, expanded }: {
+  depth?: number, last?: boolean, open?: boolean, toggle?: () => void, menu: ComponentChildren, children: ComponentChildren, expanded?: ComponentChildren
 }) {
   return (
     <>
       <div class={`list-row ${depth > 0 ? 'branch' : ''} ${last ? 'last' : ''} ${open ? 'open' : ''}`} style={{ '--depth': depth }}>
-        <button type='button' class='line-main' aria-expanded={open} onClick={toggle}>
-          <span class='chev' aria-hidden='true'>›</span>
-          {children}
-        </button>
+        {toggle
+          ? (
+            <button type='button' class='line-main' aria-expanded={open} onClick={toggle}>
+              <span class='chev' aria-hidden='true'>›</span>
+              {children}
+            </button>
+            )
+          : <div class='line-main'><span class='chev' aria-hidden='true' />{children}</div>}
         {menu}
       </div>
       {open ? expanded : null}
     </>
   )
+}
+
+/** Which rows of a list are open: a row opens in place and stays open until pressed again. */
+export function useOpened (): [opened: (key: string) => boolean, toggle: (key: string) => () => void] {
+  const [keys, setKeys] = useState<string[]>([])
+  return [(key) => keys.includes(key), (key) => () => setKeys(keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key])]
 }
 
 /** A round mark beside a setting; pressing it unfolds the explanation under the setting's line. */

@@ -1,5 +1,5 @@
-import { type AppCardView, type AppFace, type AppRule, type AppsView, type AppTime, apiBase, type NamedCategory, type NewApp, type WeekApp } from './api.ts'
-import { ALL_DAYS, clockOf, DAY_NAMES, dayLabel, formatDuration, formatUntil } from './format.ts'
+import { type AppCardView, type AppFace, type AppRule, type AppsView, apiBase, type NamedCategory, type NewApp, type WeekApp } from './api.ts'
+import { ALL_DAYS, clockOf, DAY_NAMES, formatDuration, formatUntil } from './format.ts'
 import { useRef, useState } from 'preact/hooks'
 import { ActionButton, Switch, useApp, useScreen } from './ui.tsx'
 
@@ -22,20 +22,6 @@ export function AppIcon ({ app }: { app: Pick<AppFace, 'title' | 'icon'> }) {
     return <img class='app-icon' src={`${apiBase()}/${app.icon}`} alt='' loading='lazy' onError={() => setBroken(app.icon)} />
   }
   return <span class='app-icon' aria-hidden='true'>{letter(app.title)}</span>
-}
-
-/** A line of the app list: the time bar is relative to the longest app, the row leads to the card. */
-export function AppRow ({ app, max, note }: { app: AppTime, max: number, note?: string }) {
-  return (
-    <a class='app-row' href={appHref(app.packageName)}>
-      <AppIcon app={app} />
-      <div class='grow'>
-        <div class='name'>{app.title}{app.category ? <span class='muted small'> · {app.category.title}</span> : null}</div>
-        {note ? <div class='muted small'>{note}</div> : <div class='bar'><i style={{ width: `${max > 0 ? Math.round(app.ms / max * 100) : 0}%` }} /></div>}
-      </div>
-      <span class='value'>{formatDuration(app.ms)}</span>
-    </a>
-  )
 }
 
 /** The first line while the parent has not decided: the likely category in one tap, the others next to it. */
@@ -65,7 +51,7 @@ export function NewAppRow ({ app, categories }: { app: NewApp, categories: Named
   )
 }
 
-const matchesApp = (query: string) => {
+export const matchesApp = (query: string) => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   return (app: { title: string, packageName: string }): boolean => {
     const text = `${app.title} ${app.packageName}`.toLowerCase()
@@ -77,7 +63,8 @@ const matchesApp = (query: string) => {
 // @tag:app-service
 export const quietService = (app: WeekApp): boolean => app.service && app.weekMs === 0 && app.rule === null
 
-export function Apps () {
+/** Manage.Apps until its own screen comes; `categoryId` narrows it to one category — «Разложить ›» opens it on Unsorted. */
+export function Apps ({ categoryId }: { categoryId: string | null }) {
   const view = useScreen<AppsView>()
   const [query, setQuery] = useState('')
   const [allService, setAllService] = useState(false)
@@ -86,15 +73,18 @@ export function Apps () {
   const found = matchesApp(query)
   const matches = (app: WeekApp): boolean => found(app) && (allService || searching || !quietService(app))
   const hidden = [...view.other, ...view.categories.flatMap((category) => category.apps)].filter(quietService).length
-  const categories = view.categories.map((category) => ({ ...category, apps: category.apps.filter(matches) }))
+  const only = view.categories.find((category) => category.id === categoryId)
+  const categories = view.categories.filter((category) => only === undefined || category === only)
+    .map((category) => ({ ...category, apps: category.apps.filter(matches) }))
     .filter((category) => !searching || category.apps.length > 0)
-  const other = view.other.filter(matches)
-  const hiddenApps = view.hiddenApps.filter(found)
+  const other = only ? [] : view.other.filter(matches)
+  const hiddenApps = only ? [] : view.hiddenApps.filter(found)
   const newApps = view.newApps.filter(found)
   const shown = newApps.length + other.length + categories.reduce((sum, category) => sum + category.apps.length, 0)
   return (
     <>
       <h2 class='section'>Приложения {view.child.name} за неделю</h2>
+      {only ? <p class='filter'><span class='chip on'>Только «{only.title}» <a class='link' href='#/manage/apps' aria-label='Все категории'>✕</a></span></p> : null}
       <input type='search' class='search' placeholder='Найти приложение' value={query} onInput={(event) => setQuery(event.currentTarget.value)} />
       {searching && shown === 0 ? <p class='muted small'>Ничего не нашлось. <button type='button' class='link' onClick={() => setQuery('')}>Показать все</button></p> : null}
       {view.appUsageProblem ? <p class='muted small'>Время по приложениям недоступно: {view.appUsageProblem}</p> : null}
@@ -171,7 +161,6 @@ export function AppCard () {
   const view = useScreen<AppCardView>()
   const tz = child.timeZone
   const rule = view.rule ?? NO_RULE
-  const max = Math.max(1, ...(view.days ?? []).map((item) => item.ms))
   const [editing, setEditing] = useState<string | null>(null)
   const menu = useRef<HTMLDetailsElement>(null)
   const editOnDevice = (deviceId: string) => {
@@ -223,22 +212,6 @@ export function AppCard () {
               )
             : null}
         </div>
-        <div class='muted small'>
-          {view.todayMs !== null ? `сегодня ${formatDuration(view.todayMs)} · в среднем ${formatDuration(view.averageMs ?? 0)} в день` : `время недоступно: ${view.appUsageProblem ?? 'нет данных'}`}
-        </div>
-        {view.days
-          ? (
-            <div class='week'>
-              {view.days.map((item) => (
-                <div class='day-bar' key={item.day}>
-                  <span class='muted small'>{Math.round(item.ms / MINUTE)}</span>
-                  <i style={{ height: `${Math.round(item.ms / max * 100)}%` }} />
-                  <span class='muted small'>{dayLabel(item.day).split(' ')[0]}</span>
-                </div>
-              ))}
-            </div>
-            )
-          : null}
       </section>
 
       <section class='card'>
@@ -288,16 +261,6 @@ export function AppCard () {
         </div>
       </section>
 
-      {view.devices.length > 0
-        ? (
-          <section class='card'>
-            <h3>По планшетам, неделя</h3>
-            <ul class='plain'>
-              {view.devices.map((device) => <li key={device.deviceId} class='row'><span>{device.name}</span><b>{device.weekMs === null ? '—' : formatDuration(device.weekMs)}</b></li>)}
-            </ul>
-          </section>
-          )
-        : null}
     </>
   )
 }

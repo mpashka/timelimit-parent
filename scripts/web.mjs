@@ -78,6 +78,37 @@ const MOCK_ICONS = {
 
 let mockDeviceTokenAt = 0
 let mockFamilyWithoutChild = false
+
+/**
+ * What the time screens need to show and the test fixture does not have: a phone off the network, an
+ * app in its category on one tablet only (DeviceOverride), a system app without a category that the
+ * tablet counts in the category of `.dummy.system_image`, Unsorted with an app waiting, and a long tail.
+ */
+// @tag:category-time
+function mockTimeOnDevices (fixture, kid) {
+  fixture.devices.data.find((d) => d.deviceId === 'devC01').name = 'Игровой планшет'
+  fixture.devices.data.find((d) => d.deviceId === 'devC02').name = 'Учебный планшет'
+  fixture.devices.data.push({ ...fixture.devices.data.find((d) => d.deviceId === 'devC02'), deviceId: 'devC03', name: 'Телефон', model: 'phone' })
+  fixture.categoryBase.find((c) => c.categoryId === 'games1').title = 'Игры и развлечения'
+  fixture.categoryBase.push({ ...fixture.categoryBase.find((c) => c.categoryId === 'allow1'), categoryId: 'unsort', title: 'Unsorted', version: 'b009', sort: 9 })
+  fixture.categoryApp.push({ categoryId: 'unsort', apps: ['com.kiloo.subwaysurf'], version: 'a009' })
+  fixture.rules.push({ categoryId: 'unsort', version: 'r009', rules: [] })
+  fixture.usedTimes.push({ categoryId: 'unsort', version: 'u009', times: [], sessionDurations: [] })
+  fixture.categoryApp.find((c) => c.categoryId === 'allow1').apps.push('.dummy.system_image')
+  fixture.categoryApp.find((c) => c.categoryId === 'games1').apps.push('org.school@devC01')
+  kid.categoryForNotAssignedApps = 'unsort'
+}
+
+/** Minutes a day per app on each device of the mock; the tail of small ones is for «Ещё N · показать». */
+const MOCK_USAGE = {
+  devC01: { 'com.game': 52, 'com.google.android.youtube': 38, 'org.school': 9, 'com.roblox.client': 0, 'com.android.dialer': 0.4 },
+  devC02: { 'org.school': 20, 'com.google.android.youtube': 9 },
+  devC03: {
+    'com.google.android.apps.maps': 24,
+    'com.android.dialer': 3,
+    ...Object.fromEntries(['calc', 'notes', 'weather', 'camera', 'gallery', 'files', 'clock', 'music', 'books', 'translate', 'keep', 'photos'].map((name, index) => [`com.example.${name}`, 1 + index % 4]))
+  }
+}
 let mockChildMail = null // @tag:family-join-google
 
 function hideChildren (fixture) {
@@ -105,7 +136,8 @@ function mockApi (fullStatus, path, body) {
   const kid = fixture.users.data.find((u) => u.type === 'child')
   kid.appRules = [{ packageName: 'com.roblox.client', days: 96, limitMinutes: -1, usedDay: 0, usedMs: 0 }]
   kid.newApps = [{ packageName: 'com.robtopx.geometryjump', title: 'Geometry Dash', section: 'game', installedAt: Date.now() - 75 * 60000, deviceId: 'devC01' }]
-  fixture.deviceStates = [{ deviceId: 'devC01', seen: Date.now() - 20000, app: 'com.game', appSince: Date.now() - 600000 }]
+  fixture.deviceStates = [{ deviceId: 'devC01', seen: Date.now() - 20000, app: 'com.game', appSince: Date.now() - 600000 }, { deviceId: 'devC03', seen: Date.now() - 150 * 60000, app: '', appSince: 0 }]
+  mockTimeOnDevices(fixture, kid)
   if (mockChildMail) Object.assign(kid, { childMail: mockChildMail })
   if (mockChildMail) fixture.users.version = `mail-${mockChildMail}`
   if (mockFamilyWithoutChild) hideChildren(fixture)
@@ -140,11 +172,9 @@ function mockApi (fullStatus, path, body) {
       return { apiLevel: fixture.apiLevel, fullVersion: 1, deviceStates: fixture.deviceStates, ...(joined ? { devices: { ...fixture.devices, version: `joined-${mockDeviceTokenAt}` } } : {}) }
     }
     case '/parent/get-app-usage': {
-      const apps = { 'com.game': 52, 'com.google.android.youtube': 38, 'org.school': 25, 'com.roblox.client': 0, 'com.android.dialer': 0.4 }
-      const second = { 'org.school': 20, 'com.google.android.youtube': 9 }
       const items = []
       for (let day = body.fromDay; day <= body.toDay; day++) {
-        for (const [deviceId, list] of [['devC01', apps], ['devC02', second]]) {
+        for (const [deviceId, list] of Object.entries(MOCK_USAGE)) {
           for (const [packageName, minutes] of Object.entries(list)) {
             const ms = Math.round(minutes * (0.6 + ((day * 7 + packageName.length) % 9) / 10) * 60000)
             if (ms > 0) items.push({ deviceId, day, packageName, ms })

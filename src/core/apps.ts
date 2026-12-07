@@ -8,13 +8,15 @@ import { localTime } from '../shared/time.ts'
 
 export const ONLINE_MS = 2 * 60_000
 export const USAGE_DAYS = 7
+/** How far back the sync server keeps time per app. */
+export const STATS_DAYS = 30
 
-/** The days a view of app time covers: the child's today and the six before it. */
-export function usageDays (state: FamilyState, childId: string, now: number): { fromDay: number, toDay: number } {
+/** The days a view of app time covers: the child's today and the `length - 1` before it. */
+export function usageDays (state: FamilyState, childId: string, now: number, length = USAGE_DAYS): { fromDay: number, toDay: number } {
   const child = state.users.data.find((user) => user.id === childId)
   if (!child) throw new ParentConsoleError(`no user with id ${childId}`)
   const toDay = localTime(now, child.timeZone).dayOfEpoch
-  return { fromDay: toDay - USAGE_DAYS + 1, toDay }
+  return { fromDay: toDay - length + 1, toDay }
 }
 
 /**
@@ -89,7 +91,32 @@ export function categoryOfApp (state: FamilyState, childId: string, packageName:
   return found ? { id: found.id, title: found.base.title } : null
 }
 
-export interface AppTime { packageName: string, title: string, ms: number, byDevice: Record<string, number>, category: { id: string, title: string } | null }
+/** The pseudo-package a parent puts in a category to give it every system-image app without a category of its own (Android `DummyApps.kt`). */
+export const SYSTEM_IMAGE_PACKAGE = '.dummy.system_image'
+
+/**
+ * The category a tablet counts an app in: its DeviceOverride on `deviceId`, its own category, then
+ * for an app without one the category of `SYSTEM_IMAGE_PACKAGE`, then Unsorted
+ * (Android `AppBaseHandling.kt:132-165`).
+ */
+// @tag:category-time
+// ponytail: whether an app is in the system image (FLAG_SYSTEM) never leaves the tablet, so an app without a
+// category is taken for a system one while SYSTEM_IMAGE_PACKAGE has a category. The child's own app without
+// one is really in Unsorted — closed there, so it has next to no time to misplace; exact once the tablet reports the flag
+export function effectiveCategory (state: FamilyState, childId: string, packageName: string, deviceId?: string): { id: string, title: string } | null {
+  const own = (deviceId === undefined ? null : categoryOfApp(state, childId, deviceSpecifier(packageName, deviceId))) ??
+    categoryOfApp(state, childId, packageName) ??
+    categoryOfApp(state, childId, SYSTEM_IMAGE_PACKAGE)
+  if (own !== null) return own
+  const unsorted = state.categories[state.users.data.find((user) => user.id === childId)?.categoryForNotAssignedApps ?? '']
+  return unsorted?.base?.childId === childId ? { id: unsorted.id, title: unsorted.base.title } : null
+}
+
+/** One app's time on one device and the category it is counted in there. */
+export interface DeviceTime { deviceId: string, ms: number, category: { id: string, title: string } | null }
+
+/** `category` — where the app is counted on a device without a DeviceOverride; `devices` — the longest first. */
+export interface AppTime { packageName: string, title: string, ms: number, devices: DeviceTime[], category: { id: string, title: string } | null }
 
 /** Time per app, summed over the child's tablets and kept per tablet, for the given days, the longest first. */
 export function appTimes (state: FamilyState, childId: string, usage: AppUsageItem[], fromDay: number, toDay: number, labels: AppLabels): AppTime[] {
@@ -105,9 +132,37 @@ export function appTimes (state: FamilyState, childId: string, usage: AppUsageIt
       packageName,
       title: appTitle(state, packageName, labels),
       ms: Object.values(byDevice).reduce((sum, ms) => sum + ms, 0),
-      byDevice,
-      category: categoryOfApp(state, childId, packageName)
+      devices: Object.entries(byDevice)
+        .map(([deviceId, ms]) => ({ deviceId, ms, category: effectiveCategory(state, childId, packageName, deviceId) }))
+        .sort((a, b) => b.ms - a.ms),
+      category: effectiveCategory(state, childId, packageName)
     }))
+    .sort((a, b) => b.ms - a.ms)
+}
+
+/** The time of a category on one device: the apps counted in it there. The server keeps category time only for all devices together. */
+export interface DeviceCategoryTime<T> {
+  category: { id: string, title: string } | null
+  ms: number
+  /** `override` — the app is in this category on this device only (DeviceOverride). */
+  apps: Array<T & { ms: number, override: boolean }>
+}
+
+/** What a device was used for: its categories, each the sum of its apps on that device, the longest first. */
+// @tag:category-time
+export function deviceCategoryTimes<T extends AppTime> (apps: T[], deviceId: string): Array<DeviceCategoryTime<T>> {
+  const groups = new Map<string, DeviceCategoryTime<T>>()
+  for (const app of apps) {
+    const here = app.devices.find((item) => item.deviceId === deviceId)
+    if (here === undefined) continue
+    const key = here.category?.id ?? ''
+    const group = groups.get(key) ?? { category: here.category, ms: 0, apps: [] }
+    group.ms += here.ms
+    group.apps.push({ ...app, ms: here.ms, override: here.category?.id !== app.category?.id })
+    groups.set(key, group)
+  }
+  return [...groups.values()]
+    .map((group) => ({ ...group, apps: group.apps.sort((a, b) => b.ms - a.ms) }))
     .sort((a, b) => b.ms - a.ms)
 }
 
@@ -135,22 +190,13 @@ export function deviceStatus (state: FamilyState, deviceId: string, now: number,
   }
 }
 
-/** Everything the card of one app shows: the week by day, its category, its own rule, the allowance, per tablet. */
-export function appCard (state: FamilyState, childId: string, packageName: string, now: number, usage: AppUsageItem[] | null, labels: AppLabels) {
+/** Everything the card of one app shows: its category, on each tablet too, its own rule, the allowance; its time is in View. */
+export function appCard (state: FamilyState, childId: string, packageName: string, now: number, labels: AppLabels) {
   const child = state.users.data.find((user) => user.id === childId)
   if (!child) throw new ParentConsoleError(`no user with id ${childId}`)
-  const { fromDay, toDay } = usageDays(state, childId, now)
-  const own = usage?.filter((item) => item.packageName === packageName) ?? null
-  const days = own === null
-    ? null
-    : Array.from({ length: USAGE_DAYS }, (_, index) => {
-      const day = fromDay + index
-      return { day, ms: own.filter((item) => item.day === day).reduce((sum, item) => sum + item.ms, 0) }
-    })
   const devices = state.devices.data.filter((device) => device.currentUserId === childId).map((device) => ({
     deviceId: device.deviceId,
     name: device.name,
-    weekMs: own === null ? null : own.filter((item) => item.deviceId === device.deviceId).reduce((sum, item) => sum + item.ms, 0),
     category: categoryOfApp(state, childId, deviceSpecifier(packageName, device.deviceId))
   }))
   const rule = child.appRules?.find((item) => item.packageName === packageName) ?? null
@@ -159,11 +205,8 @@ export function appCard (state: FamilyState, childId: string, packageName: strin
     packageName,
     title: appTitle(state, packageName, labels),
     isNew: child.newApps?.some((app) => app.packageName === packageName) ?? false,
-    category: categoryOfApp(state, childId, packageName),
+    category: effectiveCategory(state, childId, packageName),
     categories: childCategories(state, childId).map((category) => ({ id: category.id, title: category.base.title })),
-    days,
-    todayMs: days?.find((item) => item.day === toDay)?.ms ?? null,
-    averageMs: days === null ? null : Math.round(days.reduce((sum, item) => sum + item.ms, 0) / USAGE_DAYS),
     devices,
     rule: rule === null ? null : { days: rule.days, limitMinutes: rule.limitMinutes, hidden: rule.hidden },
     allowanceUntil: allowance?.until ?? null

@@ -11,7 +11,7 @@ import { BadRequestError, buildIntent } from './intents.ts'
 import { type BffStore, type StoredSession } from './store.ts'
 import { usageDays } from '../core/apps.ts'
 import { findChild } from '../core/overview.ts'
-import { buildView, needsAppUsage, needsInvitations, needsLabels, needsLaunchable, type ViewContext, visiblePackages } from './views.ts'
+import { buildView, needsAppUsage, needsInvitations, needsLabels, needsLaunchable, usageDaysOf, type ViewContext, visiblePackages } from './views.ts'
 import { type AppLabel, mergeAppLabels } from '../core/apps.ts'
 import { APP_ICONS_API_LEVEL, LAUNCHABLE_APPS_API_LEVEL } from '../core/protocol.ts'
 import { iconPath, PlayCatalog } from './app-labels.ts'
@@ -224,7 +224,7 @@ export class Bff {
     const session = this.requireSession(request)
     const { state, staleSince } = await this.stateOf(session)
     const context = this.viewContext(session, state, url, request)
-    if (needsAppUsage(name)) context.appUsage = await this.appUsageOf(session, context)
+    if (needsAppUsage(name)) context.appUsage = await this.appUsageOf(session, context, name)
     if (needsLaunchable(name)) context.launchable = await this.launchableOf(session, context)
     if (needsLabels(name)) context.labels = await this.labelsOf(session, context, name)
     if (needsInvitations(name)) context.invitations = await this.invitationsOf(session)
@@ -275,7 +275,7 @@ export class Bff {
     if (!view) return send(response, 200, { ok: true })
     const context = this.viewContext(session, result, url, request)
     if (typeof body.child === 'string') context.childId = body.child
-    if (needsAppUsage(view)) context.appUsage = await this.appUsageOf(session, context)
+    if (needsAppUsage(view)) context.appUsage = await this.appUsageOf(session, context, view)
     if (needsLaunchable(view)) context.launchable = await this.launchableOf(session, context)
     if (needsLabels(view)) context.labels = await this.labelsOf(session, context, view)
     if (needsInvitations(view)) context.invitations = await this.invitationsOf(session)
@@ -287,9 +287,9 @@ export class Bff {
    * not break the screen: the view says why the column is empty.
    */
   // @tag:app-usage
-  private async appUsageOf (session: StoredSession, context: ViewContext): Promise<ViewContext['appUsage']> {
+  private async appUsageOf (session: StoredSession, context: ViewContext, view: string): Promise<ViewContext['appUsage']> {
     const childId = findChild(context.state, context.childId).id
-    const { fromDay, toDay } = usageDays(context.state, childId, context.now)
+    const { fromDay, toDay } = usageDays(context.state, childId, context.now, usageDaysOf(view))
     try {
       return { items: await this.clientFor(session).appUsage(childId, fromDay, toDay) }
     } catch (error) {
