@@ -71,6 +71,39 @@ function barLabel (day: number, days: number, first: boolean): string {
 }
 
 /**
+ * Bars by day with the time over each one while they fit (two weeks), the weekday or date under it;
+ * a press on a bar names its day and time — a month of bars has no room for values otherwise.
+ */
+function DayBars ({ days, toDay, compact = false }: { days: Array<{ day: number, ms: number }>, toDay: number, compact?: boolean }) {
+  const [chosen, setChosen] = useState<number | null>(null)
+  const longest = Math.max(1, ...days.map((item) => item.ms))
+  const picked = days.find((item) => item.day === chosen)
+  return (
+    <>
+      <p class='muted small day-picked' aria-live='polite'>
+        {picked === undefined ? 'Нажмите на столбик — покажу день' : <><b>{DAY_NAMES[weekdayOf(picked.day)]}, {dateOf(picked.day)}</b>: {formatDuration(picked.ms)}</>}
+      </p>
+      <div class={`day-bars ${days.length > LABELLED_DAYS ? 'dense' : ''} ${compact ? 'compact' : ''}`}>
+        {days.map((item, index) => (
+          <button
+            type='button'
+            key={item.day}
+            class={`day-bar ${item.day === toDay ? 'today' : ''} ${weekdayOf(item.day) >= 5 ? 'weekend' : ''} ${item.day === chosen ? 'chosen' : ''}`}
+            aria-pressed={item.day === chosen}
+            aria-label={`${dateOf(item.day)}: ${formatDuration(item.ms)}`}
+            onClick={() => setChosen(item.day === chosen ? null : item.day)}
+          >
+            <span class='small'>{days.length <= LABELLED_DAYS && item.ms > 0 ? shortDuration(item.ms) : ''}</span>
+            <i style={{ height: `${Math.round(item.ms / longest * 100)}%` }} />
+            <span class='muted small'>{barLabel(item.day, days.length, index === 0)}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
+/**
  * Statistics by day: one screen for everything, a device, a category or an app — the scope is in the
  * address, the period and the days are chosen here. Totals, bars and the breakdown below come from
  * one sum, so they always agree.
@@ -82,7 +115,6 @@ export function DayStats ({ scope, id }: { scope: StatsScope, id: string | null 
   const days = PERIODS[period].days
   const fromDay = Math.max(view.toDay - days + 1, view.fromDay)
   const sums = sumByDay(view.usage.filter(scopeFilter(view.categories, scope, id)), { fromDay, toDay: view.toDay, kind })
-  const longest = Math.max(1, ...sums.days.map((item) => item.ms))
   const per = KINDS.find((item) => item.kind === kind)!
   const range = fromDay === view.toDay ? dateOf(fromDay) : `${dateOf(fromDay)} – ${dateOf(view.toDay)}`
   return (
@@ -112,15 +144,7 @@ export function DayStats ({ scope, id }: { scope: StatsScope, id: string | null 
       </div>
       {kind === 'weekdays' ? <p class='muted small'>Будни — пн–пт; праздников TimeLimit не знает.</p> : null}
       {view.appUsageProblem ? <p class='muted small'>Время по приложениям недоступно: {view.appUsageProblem}</p> : null}
-      <div class={`day-bars ${sums.days.length > LABELLED_DAYS ? 'dense' : ''}`} role='img' aria-label={`По дням: ${sums.days.map((item) => `${dateOf(item.day)} ${formatDuration(item.ms)}`).join(', ')}`}>
-        {sums.days.map((item, index) => (
-          <div key={item.day} class={`day-bar ${item.day === view.toDay ? 'today' : ''} ${weekdayOf(item.day) >= 5 ? 'weekend' : ''}`}>
-            <span class='small'>{sums.days.length <= LABELLED_DAYS && item.ms > 0 ? shortDuration(item.ms) : ''}</span>
-            <i style={{ height: `${Math.round(item.ms / longest * 100)}%` }} />
-            <span class='muted small'>{barLabel(item.day, sums.days.length, index === 0)}</span>
-          </div>
-        ))}
-      </div>
+      <DayBars days={sums.days} toDay={view.toDay} />
       <Breakdown scope={scope} items={sums.items} />
     </>
   )
@@ -226,16 +250,15 @@ export function WeekStrip ({ scope, id, depth }: { scope: StatsScope, id: string
   const view = useScreen<NowView>()
   const { fromDay, toDay, usage } = view.week
   const sums = sumByDay(usage.filter(scopeFilter(view.categories, scope, id)), { fromDay, toDay })
-  const longest = Math.max(1, ...sums.days.map((item) => item.ms))
   return (
     <div class='list-row week-strip' style={{ '--depth': depth }}>
-      <a class='line-main' href={statsHref(scope, id)} aria-label={`Статистика по дням: 7 дней, ${formatDuration(sums.totalMs)}`}>
-        <span class='mini-bars' aria-hidden='true'>
-          {sums.days.map((item) => <i key={item.day} class={item.day === toDay ? 'today' : ''} style={{ height: `${Math.max(Math.round(item.ms / longest * 100), item.ms > 0 ? 8 : 0)}%` }} />)}
-        </span>
+      <div class='week-bars'>
+        <DayBars days={sums.days} toDay={toDay} compact />
+      </div>
+      <div class='line-main week-foot'>
         <span class='grow muted small'>7 дней · {formatDuration(sums.totalMs)}</span>
-        <span class='go small'>Статистика ›</span>
-      </a>
+        <a class='go small' href={statsHref(scope, id)}>Статистика ›</a>
+      </div>
     </div>
   )
 }

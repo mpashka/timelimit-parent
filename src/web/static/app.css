@@ -507,6 +507,9 @@ table.profiles td.pale input { opacity: .4; }
 .day-bars.dense .day-bar i { width: 100%; border-radius: 2px 2px 0 0; }
 .day-bar.weekend i { background: color-mix(in srgb, var(--accent) 60%, var(--card)); }
 .day-bar.today i { opacity: .5; }
+button.day-bar { padding: 0; border: none; background: none; color: inherit; font: inherit; cursor: pointer; }
+.day-bar.chosen i { outline: 2px solid var(--text); outline-offset: 1px; }
+.day-picked { margin: 4px 0 0; min-height: 1.3em; }
 .stats-head { margin-bottom: 6px; }
 
 /* @tag:schedule-profile — Manage.Schedules на телефоне: профиль строкой-карточкой, у галочки — подпись */
@@ -522,12 +525,15 @@ table.profiles td.pale input { opacity: .4; }
 .hours input { width: 5.5rem; font-variant-numeric: tabular-nums; }
 
 /* @tag:day-stats — в раскрытой строке View: семь маленьких столбиков, нажатие — Статистика по дням */
-.list-row.week-strip { border-top-style: dashed; }
+.list-row.week-strip { border-top-style: dashed; flex-direction: column; align-items: stretch; }
+.week-strip .week-foot { display: flex; align-items: center; gap: 12px; }
+.week-strip .week-foot .grow { white-space: nowrap; }
 .week-strip .line-main { min-height: 40px; padding: 4px 14px 4px calc(32px + var(--depth) * 24px); }
-.mini-bars { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; }
-.mini-bars i { width: 6px; min-height: 1px; border-radius: 1px; background: var(--accent); }
-.mini-bars i.today { opacity: .5; }
+.day-bars.compact { height: 84px; margin: 4px 0 2px; }
+.week-bars { padding: 4px 14px 0 calc(32px + var(--depth) * 24px); }
+.week-strip .week-foot { min-height: 28px; padding-top: 0; }
 .week-strip .go { color: var(--accent); white-space: nowrap; }
 @media (max-width: 599px) {
   .week-strip .line-main { padding-left: calc(26px + var(--depth) * 14px); }
+  .week-bars { padding-left: calc(12px + var(--depth) * 8px); padding-right: 8px; }
 }
