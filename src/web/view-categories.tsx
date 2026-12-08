@@ -6,7 +6,7 @@ import { manageCategoryHref } from './category.tsx'
 import { statsHref, WeekStrip } from './day-stats.tsx'
 import { Icon } from './icons.tsx'
 import { ActionButton, Budget, ListRow, RowMenu, useApp, useOpened, useScreen } from './ui.tsx'
-import { AppTimeRow, deviceName } from './view-apps.tsx'
+import { AppTimeRow, deviceName, UnlockChips } from './view-apps.tsx'
 import { WINDOW_NAMES } from '../shared/schedules.ts'
 
 // @tag:category-tree
@@ -127,10 +127,16 @@ function CategoryLine ({ category }: { category: CategoryNow }) {
         {row.dailyShare !== null ? <Budget share={row.dailyShare} tone={row.remaining?.tone ?? 'ok'} /> : null}
         {row.weeklyShare !== null ? <Budget share={row.weeklyShare} tone='week' /> : null}
       </span>
-      <span class='value'>{category.usedTodayMs >= MINUTE ? formatDuration(category.usedTodayMs) : '—'}</span>
+      <span class='value'>
+        {category.usedTodayMs >= MINUTE ? formatDuration(category.usedTodayMs) : '—'}
+        {category.outsideBudgetMs >= MINUTE ? <small class='outside-budget' title={outsideBudgetText(category)}><Icon name='clock' />{formatDuration(category.outsideBudgetMs)}</small> : null}
+      </span>
     </>
   )
 }
+
+// @tag:category-time @tag:lift-limits
+const outsideBudgetText = (category: CategoryNow): string => `${formatDuration(category.outsideBudgetMs)} без лимита`
 
 /** A remainder that burns with the day — closed past midnight — is not shown: it cannot be spent; the lock's hint names it. */
 function RowBadges ({ row }: { row: CategoryRow }) {
@@ -171,6 +177,7 @@ function CategoryApps ({ category, opened, toggle }: { category: CategoryNow, op
   return (
     <>
       {week}
+      {category.outsideBudgetMs >= MINUTE ? <p class='rows-note muted small'>Из них {outsideBudgetText(category)}: открыто на время, Daily Budget их не считал.</p> : null}
       {apps.map(({ app, partly }, index) => {
         const key = `${category.id}/${app.packageName}`
         return (
@@ -182,7 +189,7 @@ function CategoryApps ({ category, opened, toggle }: { category: CategoryNow, op
   )
 }
 
-/** Context menu of a category: Bonus Budget, Override.Lock, then the way to its days and its settings. */
+/** Context menu of a category: Bonus Budget, Override.Unlock, Override.Lock, then the way to its days and its settings. */
 function CategoryMenu ({ category }: { category: CategoryNow }) {
   const { now } = useApp()
   const view = useScreen<NowView>()
@@ -197,9 +204,14 @@ function CategoryMenu ({ category }: { category: CategoryNow }) {
   })
   const lockedUntil = category.temporarilyBlocked?.until ?? undefined
   const lock = (until: number | undefined) => ({ intent: 'lock', body: { category: id, until } })
-  const unlock = { intent: 'lock', body: { category: id, off: true } }
+  const lockOff = { intent: 'lock', body: { category: id, off: true } }
+  // @tag:lift-limits
+  // limits lifted for the whole child stay open past the category's own end: only that one is ours to undo
+  const childOpen = view.child.disableLimitsUntil > now
+  const ownOpenUntil = childOpen ? 0 : category.limitsDisabledUntil ?? 0
+  const allow = (until: number) => ({ intent: 'allow', body: { category: id, until } })
   return (
-    <RowMenu title={title} subtitle={`сегодня ${formatDuration(category.usedTodayMs)} · только на сегодня`}>
+    <RowMenu title={title} subtitle={`сегодня ${formatDuration(category.usedTodayMs)}${category.outsideBudgetMs >= MINUTE ? `, из них ${outsideBudgetText(category)}` : ''} · только на сегодня`}>
       {row.bonusBudget
         ? (
           <>
@@ -223,13 +235,27 @@ function CategoryMenu ({ category }: { category: CategoryNow }) {
         : null}
       {category.temporarilyBlocked
         ? (
-          <ActionButton class='item' work={() => ({ key: `open-${id}`, ...unlock, done: `«${title}» открыта`, undo: () => lock(lockedUntil) })}>
+          <ActionButton class='item' work={() => ({ key: `open-${id}`, ...lockOff, done: `«${title}» открыта`, undo: () => lock(lockedUntil) })}>
             <span><Icon name='lock' /> Открыть — закрыта {lockedUntil ? formatUntil(lockedUntil, now, view.child.timeZone) : 'до снятия'}</span>
           </ActionButton>
           )
         : (
           <>
-            <ActionButton class='item closer' work={() => ({ key: `lock-${id}`, ...lock(view.midnight), done: `«${title}» закрыта до конца дня`, undo: () => unlock })}>
+            <UnlockChips open={(until, preset) => ({
+              key: `allow-${id}-${preset}`,
+              ...allow(until),
+              done: `«${title}» открыта ${formatUntil(until, now, view.child.timeZone)}`,
+              undo: () => allow(ownOpenUntil)
+            })} />
+            <p class='item-note muted small'>Расписания и Daily Budget не действуют, минуты до конца срока Daily Budget не тратят.</p>
+            {ownOpenUntil > now
+              ? (
+                <ActionButton class='item closer' work={() => ({ key: `allow-${id}-off`, ...allow(0), done: `«${title}» снова по правилам`, undo: () => allow(ownOpenUntil) })}>
+                  <span><Icon name='clock' /> Закрыть сейчас — открыта {formatUntil(ownOpenUntil, now, view.child.timeZone)}</span>
+                </ActionButton>
+                )
+              : null}
+            <ActionButton class='item closer' work={() => ({ key: `lock-${id}`, ...lock(view.midnight), done: `«${title}» закрыта до конца дня`, undo: () => lockOff })}>
               <span><Icon name='lock' /> Закрыть до конца дня</span>
             </ActionButton>
             <p class='item-note muted small'>Daily Budget не меняется: «{title}» закрыта до полуночи, остаток и добавленное время сгорают с днём.</p>

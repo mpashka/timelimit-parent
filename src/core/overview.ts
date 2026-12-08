@@ -221,8 +221,12 @@ export function childOverview (state: FamilyState, childId: string, now: number)
     const base = category.base
     const limitsDisabledUntil = Math.max(child.disableLimitsUntil, base.dlu)
     const limitsDisabled = now < limitsDisabledUntil
-    const activeRules = limitsDisabled ? [] : rulesRelatedTo(category.rules.filter((r) => r.e === undefined || r.e > now), dayOfWeek, minuteOfDay)
+    const rulesNow = rulesRelatedTo(category.rules.filter((r) => r.e === undefined || r.e > now), dayOfWeek, minuteOfDay)
+    const activeRules = limitsDisabled ? [] : rulesNow
     const regularRules = activeRules.filter((r) => !isLikeBan(r))
+    // @tag:lift-limits
+    // Override.Unlock lifts the budgets for a while, not removes them: their size and what is spent stay visible
+    const budgetRules = rulesNow.filter((r) => !isLikeBan(r))
     const extraTimeMs = base.extraTimeDay === -1 || base.extraTimeDay === dayOfEpoch ? base.extraTime : 0
     const remaining = limitsDisabled
       ? null
@@ -244,8 +248,8 @@ export function childOverview (state: FamilyState, childId: string, now: number)
       depth,
       apps: category.apps,
       usedTodayMs: todayItems.reduce((max, t) => Math.max(max, t.time), 0),
-      limitNowMs: dailyLimitNow(regularRules),
-      week: weekLimitOf(regularRules, category.usedTimes, dayOfEpoch, dayOfWeek),
+      limitNowMs: dailyLimitNow(budgetRules),
+      week: weekLimitOf(budgetRules, category.usedTimes, dayOfEpoch, dayOfWeek),
       remaining,
       extraTimeMs,
       limitsDisabledUntil: limitsDisabled ? limitsDisabledUntil : null,

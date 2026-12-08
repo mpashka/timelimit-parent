@@ -51,7 +51,10 @@ export interface CategoryNow {
   id: string
   title: string
   depth: number
+  /** The larger of the server's time and the sum of the category's apps. */
   usedTodayMs: number
+  /** App time the Daily Budget did not count — under Override.Unlock. @tag:lift-limits */
+  outsideBudgetMs: number
   limitNowMs: number | null
   /** The weekly whole-day limit of today, used time summed over the week's days. */
   week: { usedMs: number, limitMs: number } | null

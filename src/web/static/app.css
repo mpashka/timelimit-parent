@@ -393,6 +393,8 @@ button.danger { background: var(--danger, #c62828); border-color: var(--danger, 
 .badge .icon { width: 14px; height: 14px; }
 .badge.closed, .badge.left.out { background: color-mix(in srgb, var(--deny) 13%, var(--card)); color: var(--deny); }
 .badge.open { background: color-mix(in srgb, var(--ok) 14%, var(--card)); color: var(--ok); }
+.line-main .value .outside-budget { display: flex; align-items: center; justify-content: flex-end; gap: 3px; color: var(--ok); }
+.outside-budget .icon { width: 12px; height: 12px; }
 .badge.left.low { background: var(--warn-bg); color: var(--warn); }
 .menu-sheet hr { border: none; border-top: 1px solid var(--line); margin: 6px 0; }
 .menu-sheet .item span, .menu-sheet .item-label span { display: inline-flex; align-items: center; gap: 10px; }

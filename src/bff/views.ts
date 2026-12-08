@@ -208,6 +208,16 @@ function categoryRows (overview: ChildOverview, now: number, midnight: number): 
   return rows
 }
 
+/**
+ * A category's time today, the larger of the server's and its apps': the tablet records an app's time
+ * always, a category's only while its rules apply — not under Override.Unlock, and in builds before
+ * tim-95 not without a rule. `outsideBudgetMs` — the app time the Daily Budget did not count.
+ */
+// @tag:category-time @tag:lift-limits
+export function categoryTimeToday ({ serverMs, appsMs, dailyBudget }: { serverMs: number, appsMs: number, dailyBudget: boolean }): { usedTodayMs: number, outsideBudgetMs: number } {
+  return { usedTodayMs: Math.max(serverMs, appsMs), outsideBudgetMs: dailyBudget ? Math.max(appsMs - serverMs, 0) : 0 }
+}
+
 const viewNow = (context: ViewContext) => {
   const childId = requireChild(context)
   const overview = childOverview(context.state, childId, context.now)
@@ -227,12 +237,10 @@ const viewNow = (context: ViewContext) => {
     categories: overview.categories.map((category) => {
       const own = categoryViews.find((item) => item.id === category.id)
       const ids = new Set(descendants(category.id))
-      // @tag:category-time
-      // builds before tim-95 recorded a category's time only while a rule of it was active, the app time always
       const appsMs = (today.apps ?? []).flatMap((app) => app.devices).filter((item) => item.category !== null && ids.has(item.category.id)).reduce((sum, item) => sum + item.ms, 0)
       return {
         ...category,
-        usedTodayMs: category.limitNowMs === null ? Math.max(category.usedTodayMs, appsMs) : category.usedTodayMs,
+        ...categoryTimeToday({ serverMs: category.usedTodayMs, appsMs, dailyBudget: category.limitNowMs !== null }),
         dailyLimits: own ? dailyLimitRules(own) : [],
         row: rows.get(category.id)!,
         appList: [...new Set(category.apps.map(packageOf))].map((packageName) => appFace(context, packageName))

@@ -2,13 +2,14 @@ import { useState } from 'preact/hooks'
 import type { AppTime, DeviceToday, NowView } from './api.ts'
 import { AppIcon, appHref, matchesApp } from './apps.tsx'
 import { statsHref, WeekStrip } from './day-stats.tsx'
-import { formatDuration } from './format.ts'
+import { formatDuration, formatUntil, shortUntil } from './format.ts'
 import { Icon } from './icons.tsx'
-import { Budget, ListRow, RowMenu, ShowMore, useOpened, useScreen } from './ui.tsx'
+import { ActionButton, Budget, ListRow, RowMenu, ShowMore, useApp, useOpened, useScreen, type Work } from './ui.tsx'
 
 // @tag:app-usage @tag:category-time
 
 const MINUTE = 60000
+const UNLOCK_PRESETS = [15, 30, 60]
 /** Rows a list shows before «Ещё N · показать». */
 export const ROWS_SHOWN = 10
 
@@ -32,7 +33,10 @@ export function AppTimeRow ({ app, longest, note, depth = 0, last = false, open,
     <ListRow depth={depth} last={last} open={open} toggle={toggle} menu={<AppMenu app={app} />} expanded={<AppDevices app={app} depth={depth + 1} />}>
       <AppIcon app={app} />
       <span class='grow'>
-        <span class='name'>{app.title}</span>
+        <span class='title-line'>
+          <span class='name'>{app.title}</span>
+          <AllowanceBadge packageName={app.packageName} />
+        </span>
         {note ? <span class='muted small note'>{note}</span> : null}
         <Budget share={longest > 0 ? app.ms / longest : 0} tone='info' />
       </span>
@@ -56,9 +60,59 @@ function AppDevices ({ app, depth }: { app: AppTime, depth: number }) {
   )
 }
 
-export function AppMenu ({ app }: { app: AppTime }) {
+// @tag:app-allowance
+const allowanceUntil = (view: NowView, packageName: string): number | null =>
+  view.allowances.find((item) => item.packageName === packageName)?.until ?? null
+
+// @tag:app-allowance
+function AllowanceBadge ({ packageName }: { packageName: string }) {
+  const { now } = useApp()
+  const view = useScreen<NowView>()
+  const until = allowanceUntil(view, packageName)
+  if (until === null) return null
+  return <span class='badges'><span class='badge open' title={`открыто ${formatUntil(until, now, view.child.timeZone)}`}><Icon name='clock' />{shortUntil(until, now, view.child.timeZone)}</span></span>
+}
+
+/** Override.Unlock in a Context menu: «Открыть на …» from now or till midnight; `open` makes the work for an end. */
+// @tag:lift-limits
+export function UnlockChips ({ open }: { open: (until: number, preset: string) => Work }) {
+  const { now } = useApp()
+  const view = useScreen<NowView>()
   return (
-    <RowMenu title={app.title} subtitle={`сегодня ${formatDuration(app.ms)}`}>
+    <>
+      <div class='item-label'><span><Icon name='clock' /> Открыть на</span></div>
+      <div class='chips grants'>
+        {UNLOCK_PRESETS.map((minutes) => <ActionButton key={minutes} work={() => open(now + minutes * MINUTE, String(minutes))}>{formatDuration(minutes * MINUTE)}</ActionButton>)}
+        <ActionButton work={() => open(view.midnight, 'day')}>до конца дня</ActionButton>
+      </div>
+    </>
+  )
+}
+
+/** Context menu of an app: Override.Unlock of the app alone — the app allowance — then its days and its settings. */
+// @tag:app-allowance @tag:lift-limits
+export function AppMenu ({ app }: { app: AppTime }) {
+  const { now } = useApp()
+  const view = useScreen<NowView>()
+  const until = allowanceUntil(view, app.packageName)
+  const allow = (end: number) => ({ intent: 'app-allow', body: { package: app.packageName, until: end } })
+  return (
+    <RowMenu title={app.title} subtitle={`сегодня ${formatDuration(app.ms)}${until === null ? '' : ` · открыто ${formatUntil(until, now, view.child.timeZone)}`}`}>
+      <UnlockChips open={(end, preset) => ({
+        key: `allow-${app.packageName}-${preset}`,
+        ...allow(end),
+        done: `${app.title} открыто ${formatUntil(end, now, view.child.timeZone)}`,
+        undo: () => allow(until ?? 0)
+      })} />
+      <p class='item-note muted small'>Лимиты и расписания на {app.title} не действуют.</p>
+      {until !== null
+        ? (
+          <ActionButton class='item closer' work={() => ({ key: `allow-${app.packageName}-off`, ...allow(0), done: `${app.title} снова по правилам`, undo: () => allow(until) })}>
+            <span><Icon name='lock' /> Закрыть сейчас</span>
+          </ActionButton>
+          )
+        : null}
+      <hr />
       <a class='item' href={statsHref('app', app.packageName)}><span><Icon name='chart' /> Статистика по дням</span>›</a>
       <a class='item' href={appHref(app.packageName)}><span><Icon name='sliders' /> Управлять</span>›</a>
     </RowMenu>

@@ -1,8 +1,9 @@
-// @tag:category-tree @tag:ban-schedule
+// @tag:category-tree @tag:ban-schedule @tag:lift-limits
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildView, type CategoryRow, type ScheduleBar } from '../src/bff/views.ts'
 import type { FamilyState } from '../src/core/state.ts'
+import { usageDays } from '../src/core/apps.ts'
 import { fixtureState, moscow } from './helpers.ts'
 
 const MINUTE = 60000
@@ -78,4 +79,21 @@ test('the thin bar is the share of the Weekly Budget spent since Monday', () => 
   const state = fixtureState()
   state.categories.games1.rules.push({ id: 'rulW01', extraTime: false, dayMask: 127, maxTime: 5 * 60 * MINUTE, start: 0, end: 1439, session: 0, pause: 0, perDay: false })
   assert.equal(rowOf(viewAt(state, moscow(14, 18, 20)), 'games1').weeklyShare, 0.15)
+})
+
+test('Override.Unlock of a category: open past Sleep, the Daily Budget bar by the server time, the app time beyond it marked', () => {
+  const state = fixtureState()
+  state.categories.games1.base!.dlu = moscow(14, 22)
+  const now = moscow(14, 21, 40)
+  const { toDay } = usageDays(state, 'child1', now)
+  const appUsage = { items: [{ deviceId: 'devC01', day: toDay, packageName: 'com.game', ms: 80 * MINUTE }, { deviceId: 'devC01', day: toDay, packageName: 'com.android.dialer', ms: 3 * MINUTE }] }
+  const view = buildView('now', { state, now, childId: 'child1', serverUrl: '', signedInUserId: 'parnt1', appUsage }) as {
+    categories: Array<{ id: string, row: CategoryRow, usedTodayMs: number, outsideBudgetMs: number }>
+  }
+  const games = view.categories.find((category) => category.id === 'games1')!
+  assert.deepEqual({ closed: games.row.closed, openUntil: games.row.openUntil, remaining: games.row.remaining }, { closed: null, openUntil: moscow(14, 22), remaining: null })
+  assert.equal(Math.round(games.row.dailyShare! * 1000) / 1000, 0.643, '45 of 60 + 10 Bonus Budget minutes, as the server counted them')
+  assert.deepEqual([games.usedTodayMs, games.outsideBudgetMs], [80 * MINUTE, 35 * MINUTE])
+  const allowed = view.categories.find((category) => category.id === 'allow1')!
+  assert.deepEqual([allowed.usedTodayMs, allowed.outsideBudgetMs], [3 * MINUTE, 0], 'without a Daily Budget there is nothing to be outside of')
 })

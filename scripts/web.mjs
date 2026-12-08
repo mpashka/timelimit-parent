@@ -138,6 +138,9 @@ function mockApi (fullStatus, path, body) {
   kid.newApps = [{ packageName: 'com.robtopx.geometryjump', title: 'Geometry Dash', section: 'game', installedAt: Date.now() - 75 * 60000, deviceId: 'devC01' }]
   fixture.deviceStates = [{ deviceId: 'devC01', seen: Date.now() - 20000, app: 'com.game', appSince: Date.now() - 600000 }, { deviceId: 'devC03', seen: Date.now() - 150 * 60000, app: '', appSince: 0 }]
   mockTimeOnDevices(fixture, kid)
+  // @tag:lift-limits @tag:app-allowance
+  fixture.categoryBase.find((c) => c.categoryId === 'games1').dlu = Date.now() + 40 * 60000
+  kid.appAllowances = [{ packageName: 'org.school', until: Date.now() + 50 * 60000 }]
   if (mockChildMail) Object.assign(kid, { childMail: mockChildMail })
   if (mockChildMail) fixture.users.version = `mail-${mockChildMail}`
   if (mockFamilyWithoutChild) hideChildren(fixture)
