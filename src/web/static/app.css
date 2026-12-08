@@ -430,7 +430,7 @@ button.danger { background: var(--danger, #c62828); border-color: var(--danger, 
 .budget-row .days { min-width: 3rem; }
 .budget-row .switch { min-height: 40px; gap: 8px; }
 .stepper { display: inline-flex; align-items: center; gap: 4px; }
-.stepper button { min-width: 40px; min-height: 40px; padding: 0; font-size: 1.15rem; color: var(--accent); }
+.stepper button:not(.primary) { min-width: 40px; min-height: 40px; padding: 0; font-size: 1.15rem; color: var(--accent); }
 .stepper output { min-width: 4.5rem; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
 .app-chip { padding: 3px 10px 3px 3px; }
 .app-chip .app-icon { width: 22px; height: 22px; font-size: .7rem; border-radius: 6px; }
