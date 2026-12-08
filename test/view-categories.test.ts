@@ -97,3 +97,10 @@ test('Override.Unlock of a category: open past Sleep, the Daily Budget bar by th
   const allowed = view.categories.find((category) => category.id === 'allow1')!
   assert.deepEqual([allowed.usedTodayMs, allowed.outsideBudgetMs], [3 * MINUTE, 0], 'without a Daily Budget there is nothing to be outside of')
 })
+
+test('a hard Schedule Window takes no Bonus Budget — not on the category, not on its subcategory', () => {
+  const view = viewAt(fixtureState(), moscow(14, 22, 30))
+  const rows = view.categories.filter((category) => category.row.closed !== null).map((category) => [category.id, category.row.bonusBudget])
+  assert.ok(rows.length > 0, 'something is closed by Sleep at 22:30')
+  for (const [id, bonus] of rows) assert.equal(bonus, false, `${String(id)} closed by a hard window offers Bonus Budget`)
+})

@@ -232,7 +232,9 @@ function CategoryMenu ({ category }: { category: CategoryNow }) {
             </div>
           </>
           )
-        : null}
+        : row.closed !== null && !category.temporarilyBlocked
+          ? <p class='item-note muted small'>Сейчас закрыта расписанием, которое Bonus Budget не пробивает. Открыть сейчас — «Открыть на …».</p>
+          : null}
       {category.temporarilyBlocked
         ? (
           <ActionButton class='item' work={() => ({ key: `open-${id}`, ...lockOff, done: `«${title}» открыта`, undo: () => lock(lockedUntil) })}>

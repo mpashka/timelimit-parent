@@ -191,6 +191,7 @@ function categoryRows (overview: ChildOverview, now: number, midnight: number): 
     }
     const until = closedUntil()
     const closed = until === undefined ? null : { until }
+    const hardClosed = activeBan?.hard === true || (category.blockedByParent !== null && rows.get(category.blockedByParent)?.bonusBudget === false && rows.get(category.blockedByParent)?.closed != null)
     const left = category.limitedByParent?.remainingMs ?? category.remaining?.includingExtraTime ?? null
     const budget = category.limitNowMs === null ? null : category.limitNowMs + category.extraTimeMs
     const ownLeft = category.remaining?.includingExtraTime ?? null
@@ -202,7 +203,9 @@ function categoryRows (overview: ChildOverview, now: number, midnight: number): 
         : { ms: left, tone: left === 0 ? 'out' : left < LOW_REMAINING_MS ? 'low' : 'ok', burns: closed !== null && (closed.until === null || closed.until >= midnight) },
       dailyShare: budget === null ? null : budget === 0 ? 1 : Math.min(1, ownLeft === null ? category.usedTodayMs / budget : 1 - ownLeft / budget),
       weeklyShare: category.week === null ? null : category.week.limitMs === 0 ? 1 : Math.min(1, category.week.usedMs / category.week.limitMs),
-      bonusBudget: category.limitNowMs !== null || (activeBan !== undefined && !activeBan.hard)
+      // @tag:ban-schedule
+      // a hard Schedule Window — its own or a parent's — takes no Bonus Budget: minutes given there wait unused
+      bonusBudget: !hardClosed && (category.limitNowMs !== null || (activeBan !== undefined && !activeBan.hard))
     })
   }
   return rows
