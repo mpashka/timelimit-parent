@@ -460,9 +460,10 @@ export class Bff {
     }
     const body = await readJson(request)
     const familyId = requireString(body, 'familyId')
+    const requestId = requireString(body, 'requestId')
     const payload = JSON.stringify(childRequestPayload({
       familyId,
-      requestId: requireString(body, 'requestId'),
+      requestId,
       childName: requireString(body, 'childName'),
       deviceName: requireString(body, 'deviceName'),
       appTitle: requireString(body, 'appTitle'),
@@ -470,20 +471,26 @@ export class Bff {
       word: typeof body.word === 'string' ? body.word : ''
     }))
     const subscriptions = this.pushSend ? this.store.listPushSubscriptions(familyId) : []
+    let sent = 0
     let removed = 0
+    const failed: string[] = []
     await Promise.all(subscriptions.map(async (subscription) => {
       try {
         await this.pushSend!(subscription, payload)
+        sent++
       } catch (error) {
         const statusCode = (error as { statusCode?: unknown }).statusCode
+        const host = new URL(subscription.endpoint).host
         if (statusCode === 404 || statusCode === 410) {
           this.store.deletePushSubscription(familyId, subscription.endpoint)
           removed++
         } else {
-          console.warn(`web push to ${new URL(subscription.endpoint).host} for family ${familyId}: ${error instanceof Error ? error.message : String(error)}`)
+          failed.push(`${host} ${String(statusCode ?? 'no answer')}`)
+          console.warn(`web push to ${host} for family ${familyId}: ${error instanceof Error ? error.message : String(error)}`)
         }
       }
     }))
+    console.log(`child request ${requestId}: web push to ${subscriptions.length} subscriptions, sent ${sent}, removed ${removed}, failed ${failed.length}${failed.length ? ` (${failed.join(', ')})` : ''}`)
     send(response, 200, { subscriptions: subscriptions.length, removed })
   }
 

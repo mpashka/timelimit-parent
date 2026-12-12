@@ -102,6 +102,10 @@ export function PushToggle () {
         <input type='checkbox' role='switch' checked={state === 'on'} disabled={busy || state === 'denied'}
           onChange={(event) => { const on = event.currentTarget.checked; event.currentTarget.checked = state === 'on'; void toggle(on) }} />
       </label>
+      {/* push service takes the message, the browser does not show it (Android, 2026-12-12) */}
+      {navigator.userAgent.includes('YaBrowser')
+        ? <p class='muted small'>В Яндекс Браузере уведомления при закрытой вкладке не приходят — откройте админку в Chrome.</p>
+        : null}
       {problem ? <p class='muted small'>Не получилось: {problem}</p> : null}
     </>
   )
