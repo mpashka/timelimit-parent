@@ -5,6 +5,7 @@ import { ParentConsoleError } from '../core/errors.ts'
 import { Bff } from './server.ts'
 import { BffStore } from './store.ts'
 import { startSyncServer } from './sync-server.ts'
+import { pushConfigFromEnv } from './push.ts'
 
 // @tag:parent-console
 
@@ -47,9 +48,16 @@ async function main (): Promise<void> {
 
   if (serverEntry) await startSyncServer({ entry: serverEntry, serverUrl })
 
-  const bff = new Bff({ store: openStore(databasePath), api: new TimelimitApi({ serverUrl }), playFetch: (input, init) => fetch(input, init) })
+  // @tag:child-request-notify the merged image shares one environment, so the webhook secret is the sync server's own variable
+  const bff = new Bff({
+    store: openStore(databasePath),
+    api: new TimelimitApi({ serverUrl }),
+    playFetch: (input, init) => fetch(input, init),
+    push: pushConfigFromEnv(process.env),
+    childRequestSecret: process.env.CHILD_REQUEST_WEBHOOK_SECRET
+  })
   await bff.listen(port, host)
-  console.log(`timelimit-bff: ${host}:${port}/api/ -> ${serverUrl}${serverEntry ? ' (sync server in this process)' : ''}, sessions in ${databasePath}`)
+  console.log(`timelimit-bff: ${host}:${port}/api/ -> ${serverUrl}${serverEntry ? ' (sync server in this process)' : ''}, sessions in ${databasePath}, web push ${pushConfigFromEnv(process.env) ? 'on' : 'off'}`)
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => { void bff.close().then(() => process.exit(0)) })

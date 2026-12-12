@@ -232,7 +232,13 @@ async function startMockBff () {
     const [status, payload] = Array.isArray(result) ? result : [200, result]
     return status === 200 ? Response.json(payload) : new Response(payload, { status })
   }
-  const bff = new Bff({ store: new BffStore(':memory:'), api: new TimelimitApi({ serverUrl: 'https://mock.invalid', fetchImpl }) })
+  // @tag:child-request-notify throwaway VAPID keys, so the push switch shows; nothing is pushed in the mock
+  const { generateVAPIDKeys } = await import('web-push')
+  const bff = new Bff({
+    store: new BffStore(':memory:'),
+    api: new TimelimitApi({ serverUrl: 'https://mock.invalid', fetchImpl }),
+    push: { ...generateVAPIDKeys(), subject: 'mailto:mock@example.invalid' }
+  })
   await bff.listen(0)
   return `http://127.0.0.1:${bff.server.address().port}`
 }

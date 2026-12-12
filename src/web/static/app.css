@@ -308,6 +308,9 @@ button.more.on { color: var(--accent); }
 body.read-only .act:not(.own), body.read-only main form:not(.own), body.read-only .panel form { display: none; }
 body.read-only .switch, body.read-only .check { pointer-events: none; }
 body.read-only .switch input, body.read-only .check input { opacity: .6; }
+/* @tag:child-request-notify — notifications are this browser's own business, a member turns them on too */
+body.read-only .switch.own { pointer-events: auto; }
+body.read-only .switch.own input { opacity: 1; }
 fieldset.roles { border: none; padding: 0; margin: 8px 0; display: grid; gap: 2px; }
 button.danger { background: var(--danger, #c62828); border-color: var(--danger, #c62828); color: #fff; }
 

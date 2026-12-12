@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import type { Schedules } from '../core/schedule-profiles.ts'
 import type { KeyValueStorage } from '../core/session.ts'
+import type { PushSubscription } from './push.ts'
 
 // @tag:parent-console
 
@@ -57,6 +58,15 @@ const SCHEMA = `
     child_id TEXT NOT NULL,
     schedules TEXT NOT NULL,
     PRIMARY KEY (family_id, child_id)
+  );
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    cookie_id TEXT NOT NULL REFERENCES sessions(cookie_id) ON DELETE CASCADE,
+    family_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at INTEGER NOT NULL
   );
 `
 
@@ -120,6 +130,7 @@ export class BffStore {
 
   deleteSession (cookieId: string): void {
     this.db.prepare('DELETE FROM session_data WHERE cookie_id = ?').run(cookieId)
+    this.db.prepare('DELETE FROM push_subscriptions WHERE cookie_id = ?').run(cookieId)
     this.db.prepare('DELETE FROM sessions WHERE cookie_id = ?').run(cookieId)
   }
 
@@ -210,6 +221,32 @@ export class BffStore {
   saveSchedules (familyId: string, childId: string, schedules: Schedules): void {
     this.db.prepare('INSERT INTO schedules (family_id, child_id, schedules) VALUES (?, ?, ?) ON CONFLICT (family_id, child_id) DO UPDATE SET schedules = excluded.schedules')
       .run(familyId, childId, JSON.stringify(schedules))
+  }
+
+  // --- Web Push: браузеры родителей, просившие уведомлять о просьбах ребёнка ------------
+
+  /**
+   * One row per browser (the endpoint), tied to the session that asked: signing out ends the
+   * notifications too, and a browser signed in again re-binds its row.
+   */
+  // @tag:child-request-notify
+  savePushSubscription (session: StoredSession, subscription: PushSubscription): void {
+    this.db.prepare(`
+      INSERT INTO push_subscriptions (endpoint, cookie_id, family_id, user_id, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (endpoint) DO UPDATE SET cookie_id = excluded.cookie_id, family_id = excluded.family_id, user_id = excluded.user_id,
+        p256dh = excluded.p256dh, auth = excluded.auth
+    `).run(subscription.endpoint, session.cookieId, session.familyId, session.userId, subscription.keys.p256dh, subscription.keys.auth, Date.now())
+  }
+
+  // @tag:child-request-notify
+  deletePushSubscription (familyId: string, endpoint: string): void {
+    this.db.prepare('DELETE FROM push_subscriptions WHERE family_id = ? AND endpoint = ?').run(familyId, endpoint)
+  }
+
+  // @tag:child-request-notify
+  listPushSubscriptions (familyId: string): PushSubscription[] {
+    const rows = this.db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE family_id = ?').all(familyId) as Array<{ endpoint: string, p256dh: string, auth: string }>
+    return rows.map((row) => ({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }))
   }
 
   close (): void {

@@ -15,6 +15,7 @@ import { buildView, needsAppUsage, needsInvitations, needsLabels, needsLaunchabl
 import { type AppLabel, mergeAppLabels } from '../core/apps.ts'
 import { APP_ICONS_API_LEVEL, LAUNCHABLE_APPS_API_LEVEL } from '../core/protocol.ts'
 import { iconPath, PlayCatalog } from './app-labels.ts'
+import { childRequestPayload, type PushConfig, type PushSend, type PushSubscription, sameSecret, webPushSend } from './push.ts'
 
 // @tag:parent-console
 
@@ -29,9 +30,17 @@ export interface BffOptions {
   now?: () => number
   /** Where Google Play is asked from; without it Play is not asked at all (tests, the mock). */
   playFetch?: typeof fetch
+  /** VAPID keys; without them Web Push is off and `push/key` answers `publicKey: null`. @tag:child-request-notify */
+  push?: PushConfig
+  /** How a push reaches a browser; tests replace it, by default the `web-push` package. */
+  pushSend?: PushSend
+  /** The secret the sync server sends with a new child request; without it `/internal/child-request` is 404. */
+  childRequestSecret?: string
 }
 
 const COOKIE_NAME = 'tlp.session'
+const CHILD_REQUEST_PATH = '/internal/child-request'
+const CHILD_REQUEST_SECRET_HEADER = 'x-child-request-secret'
 const DEFAULT_POLL_MS = 30_000
 const DEFAULT_FAST_POLL_MS = 5_000
 const EVENT_HEARTBEAT_MS = 30_000
@@ -59,9 +68,12 @@ export class Bff {
   private fastUntil = 0
   private timer: NodeJS.Timeout | undefined
   private readonly play: PlayCatalog | undefined
+  private readonly push: PushConfig | undefined
+  private readonly pushSend: PushSend | undefined
+  private readonly childRequestSecret: string | undefined
   readonly server: Server
 
-  constructor ({ store, api, basePath = '/api', pollMs = DEFAULT_POLL_MS, fastPollMs = DEFAULT_FAST_POLL_MS, now = Date.now, playFetch }: BffOptions) {
+  constructor ({ store, api, basePath = '/api', pollMs = DEFAULT_POLL_MS, fastPollMs = DEFAULT_FAST_POLL_MS, now = Date.now, playFetch, push, pushSend, childRequestSecret }: BffOptions) {
     this.store = store
     this.api = api
     this.basePath = basePath.replace(/\/+$/, '')
@@ -69,6 +81,9 @@ export class Bff {
     this.fastPollMs = fastPollMs
     this.now = now
     this.play = playFetch && new PlayCatalog({ store, fetchImpl: playFetch, now, onFound: () => this.notifyAll() })
+    this.push = push
+    this.pushSend = push && (pushSend ?? webPushSend(push))
+    this.childRequestSecret = childRequestSecret || undefined
     this.server = createServer((request, response) => {
       this.handle(request, response).catch((error) => this.fail(response, error))
     })
@@ -103,6 +118,8 @@ export class Bff {
 
   private async handle (request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? '/', 'http://bff.local')
+    // @tag:child-request-notify outside basePath: nginx forwards only /api/, the sync server calls the port directly
+    if (url.pathname === CHILD_REQUEST_PATH) return this.handleChildRequest(request, response)
     if (!url.pathname.startsWith(this.basePath + '/')) {
       return this.fail(response, new ParentConsoleError(`no such path: ${url.pathname}`, `the BFF serves ${this.basePath}/`))
     }
@@ -117,8 +134,10 @@ export class Bff {
     if (path.startsWith('intent/')) return this.handleIntent(path.slice('intent/'.length), url, request, response)
     if (path === 'device/add-token') return this.handleAddDeviceToken(request, response)
     if (path.startsWith('icon/')) return this.handleIcon(decodeURIComponent(path.slice('icon/'.length)), request, response)
+    if (path === 'push/key') return send(response, 200, { publicKey: this.push?.publicKey ?? null }) // @tag:child-request-notify
+    if (path === 'push/subscribe') return this.handlePushSubscribe(request, response)
 
-    this.fail(response, new ParentConsoleError(`no such endpoint: ${path}`, 'known: signin/*, join/*, capabilities, signout, events, view/*, intent/*, device/add-token, icon/<package>'))
+    this.fail(response, new ParentConsoleError(`no such endpoint: ${path}`, 'known: signin/*, join/*, capabilities, signout, events, view/*, intent/*, device/add-token, icon/<package>, push/key, push/subscribe'))
   }
 
   // --- вход -------------------------------------------------------------------------------
@@ -405,6 +424,67 @@ export class Bff {
     for (const watcher of this.watchers) {
       if (watcher.cookieId === cookieId) watcher.response.write('event: changed\ndata: {}\n\n')
     }
+  }
+
+  // --- Web Push о просьбах ребёнка --------------------------------------------------------
+
+  /** POST stores this browser's subscription for the signed-in parent, DELETE forgets it. */
+  // @tag:child-request-notify
+  private async handlePushSubscribe (request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const session = this.requireSession(request)
+    const body = await readJson(request)
+    const endpoint = requireString(body, 'endpoint')
+    if (request.method === 'DELETE') {
+      this.store.deletePushSubscription(session.familyId, endpoint)
+      return send(response, 200, { ok: true })
+    }
+    if (!this.push) throw new BadRequestError('Web Push is off on this BFF', 'set VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT')
+    // the BFF posts to this address later, so only a push service over https is taken
+    if (!URL.canParse(endpoint) || new URL(endpoint).protocol !== 'https:') throw new BadRequestError('endpoint must be an https URL')
+    const keys = body.keys as Record<string, unknown> | undefined
+    if (typeof keys !== 'object' || keys === null) throw new BadRequestError('keys must be an object with p256dh and auth')
+    this.store.savePushSubscription(session, { endpoint, keys: { p256dh: requireString(keys, 'p256dh'), auth: requireString(keys, 'auth') } })
+    send(response, 200, { ok: true })
+  }
+
+  /**
+   * The sync server tells about a new child request (its CHILD_REQUEST_WEBHOOK_URL); every browser
+   * of the family that asked for it gets a push. A subscription the push service calls gone is dropped.
+   */
+  // @tag:child-request-notify
+  private async handleChildRequest (request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (!this.childRequestSecret) return send(response, 404, { error: { kind: 'not-supported', title: `${CHILD_REQUEST_PATH} is off: CHILD_REQUEST_WEBHOOK_SECRET is not set`, signInAgain: false } })
+    const given = request.headers[CHILD_REQUEST_SECRET_HEADER]
+    if (request.method !== 'POST' || typeof given !== 'string' || !sameSecret(given, this.childRequestSecret)) {
+      return send(response, 403, { error: { kind: 'sync-rejected', title: 'wrong child request secret', signInAgain: false } })
+    }
+    const body = await readJson(request)
+    const familyId = requireString(body, 'familyId')
+    const payload = JSON.stringify(childRequestPayload({
+      familyId,
+      requestId: requireString(body, 'requestId'),
+      childName: requireString(body, 'childName'),
+      deviceName: requireString(body, 'deviceName'),
+      appTitle: requireString(body, 'appTitle'),
+      categoryTitle: typeof body.categoryTitle === 'string' ? body.categoryTitle : '',
+      word: typeof body.word === 'string' ? body.word : ''
+    }))
+    const subscriptions = this.pushSend ? this.store.listPushSubscriptions(familyId) : []
+    let removed = 0
+    await Promise.all(subscriptions.map(async (subscription) => {
+      try {
+        await this.pushSend!(subscription, payload)
+      } catch (error) {
+        const statusCode = (error as { statusCode?: unknown }).statusCode
+        if (statusCode === 404 || statusCode === 410) {
+          this.store.deletePushSubscription(familyId, subscription.endpoint)
+          removed++
+        } else {
+          console.warn(`web push to ${new URL(subscription.endpoint).host} for family ${familyId}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+    }))
+    send(response, 200, { subscriptions: subscriptions.length, removed })
   }
 
   /**

@@ -339,11 +339,11 @@ async function readFailure (response: Response): Promise<Failure> {
   return { kind: 'internal', title: `веб-админка ответила HTTP ${response.status}`, hint: 'обновите страницу; если повторяется — смотрите журнал службы timelimit-bff', signInAgain: false }
 }
 
-async function call<T> (path: string, body?: unknown): Promise<T> {
+async function call<T> (path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
   let response: Response
   try {
     response = await fetch(apiUrl + path, {
-      method: body === undefined ? 'GET' : 'POST',
+      method,
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       body: body === undefined ? undefined : JSON.stringify(body)
@@ -390,6 +390,14 @@ export const join = {
 export const signOut = (): Promise<unknown> => call('/signout', {})
 
 export const createAddDeviceToken = (): Promise<AddDeviceToken> => call<AddDeviceToken>('/device/add-token', {})
+
+/** Web Push of child requests; `publicKey` is null when the BFF has no VAPID keys. */
+// @tag:child-request-notify
+export const push = {
+  key: () => call<{ publicKey: string | null }>('/push/key'),
+  subscribe: (subscription: PushSubscriptionJSON) => call<{ ok: true }>('/push/subscribe', subscription),
+  unsubscribe: (endpoint: string) => call<{ ok: true }>('/push/subscribe', { endpoint }, 'DELETE')
+}
 
 /** One payload-free "changed" per family change; `EventSource` reconnects on its own. */
 export function listenChanged (onChanged: () => void): () => void {

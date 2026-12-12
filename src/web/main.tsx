@@ -7,6 +7,7 @@ import { Devices } from './devices.tsx'
 import { DeleteFamily, Parents } from './parents.tsx'
 import { roleOf } from '../shared/adult-role.ts'
 import { Requests } from './requests.tsx'
+import { PushToggle, registerServiceWorker } from './push.tsx'
 import { CategoryDetails } from './category.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { ViewCategories } from './view-categories.tsx'
@@ -386,6 +387,7 @@ function RequestsPanel ({ childId, revision, close }: { childId: string, revisio
           <h2>Просьбы</h2>
           <button type='button' class='link' onClick={close}>Закрыть</button>
         </div>
+        <PushToggle />
         {requests.data
           ? <Requests view={requests.data} />
           : <p class='muted'>{requests.problem ? `Не загрузилось: ${requests.problem}` : 'Загружаем…'}</p>}
@@ -458,6 +460,7 @@ function CodePopup ({ close }: { close: () => void }) {
 }
 
 forgetLegacySecrets()
+registerServiceWorker() // @tag:child-request-notify
 void loadWebConfig().then((config) => {
   const container = document.getElementById('app')!
   container.textContent = ''
