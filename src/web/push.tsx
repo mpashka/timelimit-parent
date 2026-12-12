@@ -36,7 +36,7 @@ export function registerServiceWorker (): void {
  * «Notify on this device»: permission is asked only on the tap. An existing subscription is sent
  * again on open — signing out drops it at the BFF, while the browser keeps it.
  */
-export function PushToggle () {
+export function PushToggle ({ onChange }: { onChange?: () => void } = {}) {
   const [state, setState] = useState<PushState>('loading')
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
@@ -70,6 +70,7 @@ export function PushToggle () {
           await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) })
         await push.subscribe(subscription.toJSON())
         setState('on')
+        onChange?.()
       } else {
         const subscription = await currentSubscription()
         if (subscription) {
@@ -77,6 +78,7 @@ export function PushToggle () {
           await subscription.unsubscribe()
         }
         setState('off')
+        onChange?.()
       }
     } catch (ex) {
       setProblem(errorText(ex).title)

@@ -16,6 +16,7 @@ const PATHS = {
   folder: 'M3 6h6l2 2h10v11H3z',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   apps: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  bell: 'M12 3a6 6 0 0 0-6 6v4l-2 3h16l-2-3V9a6 6 0 0 0-6-6zm-2 15a2 2 0 0 0 4 0',
   moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'
 }
 

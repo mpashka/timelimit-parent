@@ -296,6 +296,15 @@ export interface ParentsView {
   invitationsProblem: string | null
 }
 
+/** The «Уведомления» screen: `telegram` is null while the server has no bot. @tag:child-request-notify */
+export interface NotifyView {
+  telegram: { enabled: boolean, chatId: string, chat: string | null, problem: string | null, bot: string | null } | null
+  push: {
+    on: boolean
+    browsers: Array<{ id: string, browser: string, who: string | null, subscribedAt: number, lastSentAt: number | null, thisBrowser: boolean }>
+  }
+}
+
 export interface WebConfig { googleClientId?: string, apiUrl?: string }
 
 let apiUrl = ''

@@ -12,6 +12,8 @@ import { type CategoryView, childCategories, children, type FamilyState, parents
 import { roleOf } from '../shared/adult-role.ts'
 import { banEndsAt, dayEnd, SCHEDULE_KINDS, type ScheduleKind, scheduleKind, scheduleWindow } from '../shared/schedules.ts'
 import { localTime, timestampAt } from '../shared/time.ts'
+import { describeUserAgent } from './push.ts'
+import type { StoredPushSubscription } from './store.ts'
 
 // @tag:parent-console
 
@@ -47,7 +49,24 @@ export interface ViewContext {
   invitations?: { items: ParentInvitation[] } | { problem: string }
   /** What the BFF keeps of a child's Schedule Windows and Schedule Profiles; undefined until a parent changed them. */
   schedulesOf?: (childId: string) => Schedules | undefined
+  /** Where the family's child requests go, for the «Уведомления» screen. */
+  notify?: NotifyContext
 }
+
+/**
+ * `telegram` is null while the server has no bot token. `chat` is the group's title as the bot sees
+ * it; `problem` says why it is missing. `cookieId` marks the browser that asks.
+ */
+// @tag:child-request-notify
+export interface NotifyContext {
+  telegram: { enabled: boolean, chatId: string, chat: string | null, problem: string | null, bot: string | null } | null
+  pushOn: boolean
+  subscriptions: StoredPushSubscription[]
+  cookieId: string
+}
+
+// @tag:child-request-notify
+export const needsNotify = (name: string): boolean => name === 'notify'
 
 // @tag:parent-invitation
 export const needsInvitations = (name: string): boolean => name === 'parents'
@@ -538,6 +557,27 @@ const viewStats = (context: ViewContext) => {
   }
 }
 
+// @tag:child-request-notify
+function viewNotify (context: ViewContext) {
+  const notify = context.notify
+  if (!notify) throw new ParentConsoleError('the notify view was built without its settings')
+  const adults = parents(context.state)
+  return {
+    telegram: notify.telegram,
+    push: {
+      on: notify.pushOn,
+      browsers: notify.subscriptions.map((subscription) => ({
+        id: subscription.id,
+        browser: describeUserAgent(subscription.userAgent),
+        who: adults.find((adult) => adult.id === subscription.userId)?.name ?? null,
+        subscribedAt: subscription.createdAt,
+        lastSentAt: subscription.lastSentAt,
+        thisBrowser: subscription.cookieId === notify.cookieId
+      }))
+    }
+  }
+}
+
 const views: Record<string, (context: ViewContext) => unknown> = {
   now: viewNow,
   stats: viewStats,
@@ -549,7 +589,8 @@ const views: Record<string, (context: ViewContext) => unknown> = {
   devices: viewDevices,
   code: viewCode,
   family: viewFamily,
-  parents: viewParents
+  parents: viewParents,
+  notify: viewNotify
 }
 
 export function buildView (name: string, context: ViewContext): unknown {

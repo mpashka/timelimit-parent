@@ -6,6 +6,7 @@ import { Bff } from './server.ts'
 import { BffStore } from './store.ts'
 import { startSyncServer } from './sync-server.ts'
 import { pushConfigFromEnv } from './push.ts'
+import { telegramConfigFromEnv } from './telegram.ts'
 
 // @tag:parent-console
 
@@ -48,16 +49,18 @@ async function main (): Promise<void> {
 
   if (serverEntry) await startSyncServer({ entry: serverEntry, serverUrl })
 
-  // @tag:child-request-notify the merged image shares one environment, so the webhook secret is the sync server's own variable
+  // @tag:child-request-notify the merged image shares one environment, so the webhook secret is the sync server's own variable;
+  // the sync server no longer reads TELEGRAM_*, the BFF sends to Telegram by the family's settings
   const bff = new Bff({
     store: openStore(databasePath),
     api: new TimelimitApi({ serverUrl }),
     playFetch: (input, init) => fetch(input, init),
     push: pushConfigFromEnv(process.env),
-    childRequestSecret: process.env.CHILD_REQUEST_WEBHOOK_SECRET
+    childRequestSecret: process.env.CHILD_REQUEST_WEBHOOK_SECRET,
+    telegram: telegramConfigFromEnv(process.env)
   })
   await bff.listen(port, host)
-  console.log(`timelimit-bff: ${host}:${port}/api/ -> ${serverUrl}${serverEntry ? ' (sync server in this process)' : ''}, sessions in ${databasePath}, web push ${pushConfigFromEnv(process.env) ? 'on' : 'off'}`)
+  console.log(`timelimit-bff: ${host}:${port}/api/ -> ${serverUrl}${serverEntry ? ' (sync server in this process)' : ''}, sessions in ${databasePath}, web push ${pushConfigFromEnv(process.env) ? 'on' : 'off'}, telegram ${telegramConfigFromEnv(process.env) ? 'on' : 'off'}`)
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => { void bff.close().then(() => process.exit(0)) })

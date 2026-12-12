@@ -48,7 +48,7 @@ export function sameSecret (given: string, expected: string): boolean {
 }
 
 /**
- * What the notification says: the same lines as the Telegram message of the sync server. `url` is
+ * What the notification says: the same lines as the Telegram message (`childRequestText`). `url` is
  * relative to the service worker's scope (`/console/`); `tag` makes a repeat replace, not pile up.
  */
 export function childRequestPayload (notice: ChildRequestNotice): { title: string, body: string, url: string, tag: string } {
@@ -62,4 +62,34 @@ export function childRequestPayload (notice: ChildRequestNotice): { title: strin
     url: '#/requests',
     tag: notice.requestId
   }
+}
+
+/** What a test send looks like in a browser: replaces an earlier test, never a request. */
+export const TEST_PAYLOAD = { title: 'Пробное уведомление', body: 'Так будут приходить просьбы ребёнка', url: '#/requests', tag: 'test' }
+
+/** Order matters: Yandex, Edge and Opera say «Chrome» too, Chrome says «Safari». */
+const BROWSERS: Array<[RegExp, string]> = [
+  [/YaBrowser|YaSearchBrowser/, 'Яндекс Браузер'],
+  [/EdgA?\//, 'Edge'],
+  [/OPR\/|Opera/, 'Opera'],
+  [/SamsungBrowser/, 'Samsung Internet'],
+  [/Firefox\/|FxiOS/, 'Firefox'],
+  [/Chrome\/|CriOS/, 'Chrome'],
+  [/Safari\//, 'Safari']
+]
+const SYSTEMS: Array<[RegExp, string]> = [
+  [/Android/, 'Android'],
+  [/iPhone|iPad|iPod/, 'iOS'],
+  [/Windows/, 'Windows'],
+  [/Mac OS X|Macintosh/, 'macOS'],
+  [/CrOS/, 'ChromeOS'],
+  [/Linux/, 'Linux']
+]
+
+/** «Chrome · Android» for the list of subscribed browsers; a browser subscribed before the user agent was kept says so. */
+export function describeUserAgent (userAgent: string): string {
+  if (!userAgent) return 'браузер не записан'
+  const browser = BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? 'браузер'
+  const system = SYSTEMS.find(([pattern]) => pattern.test(userAgent))?.[1]
+  return system ? `${browser} · ${system}` : browser
 }

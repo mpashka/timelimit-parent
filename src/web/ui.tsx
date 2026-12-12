@@ -30,6 +30,8 @@ export interface FamilyContext {
   showError: (ex: unknown) => void
   /** A member only looks: the stylesheet hides `.act` and forms under `body.read-only`. @tag:adult-role */
   role: AdultRole
+  /** Loads the open view again, for a change made outside an intent. */
+  reload: () => void
 }
 
 export interface AppContext extends FamilyContext {

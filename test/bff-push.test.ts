@@ -62,7 +62,7 @@ test('a child request reaches every subscribed browser of the family only with t
 
   gone.add('https://push.example/b')
   const answer = await call('/internal/child-request', 'POST', notice, { 'X-Child-Request-Secret': SECRET })
-  assert.deepEqual(answer, { status: 200, body: { subscriptions: 2, removed: 1 } })
+  assert.deepEqual(answer, { status: 200, body: { telegram: 'off', subscriptions: 2, removed: 1 } })
   assert.deepEqual(pushed, [{
     endpoint: 'https://push.example/a',
     payload: { title: 'Алиса просит Roblox', body: 'Категория: Игры\n«доиграть»\nУстройство: Y700', url: '#/requests', tag: 'req1' }
@@ -70,6 +70,6 @@ test('a child request reaches every subscribed browser of the family only with t
 
   pushed.length = 0
   assert.equal((await call('/api/push/subscribe', 'DELETE', { endpoint: 'https://push.example/a' })).status, 200)
-  assert.deepEqual((await call('/internal/child-request', 'POST', notice, { 'X-Child-Request-Secret': SECRET })).body, { subscriptions: 0, removed: 0 })
+  assert.deepEqual((await call('/internal/child-request', 'POST', notice, { 'X-Child-Request-Secret': SECRET })).body, { telegram: 'off', subscriptions: 0, removed: 0 })
   assert.deepEqual(pushed, [])
 })

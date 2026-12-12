@@ -8,14 +8,15 @@ import { SyncClient } from '../core/session.ts'
 import { describeFailure, RefusedError, SessionGoneError } from './failures.ts'
 import type { Schedules } from '../core/schedule-profiles.ts'
 import { BadRequestError, buildIntent } from './intents.ts'
-import { type BffStore, type StoredSession } from './store.ts'
+import { type BffStore, type NotifySettings, type StoredSession } from './store.ts'
 import { usageDays } from '../core/apps.ts'
 import { findChild } from '../core/overview.ts'
-import { buildView, needsAppUsage, needsInvitations, needsLabels, needsLaunchable, usageDaysOf, type ViewContext, visiblePackages } from './views.ts'
+import { buildView, needsAppUsage, needsInvitations, needsLabels, needsLaunchable, needsNotify, type NotifyContext, usageDaysOf, type ViewContext, visiblePackages } from './views.ts'
 import { type AppLabel, mergeAppLabels } from '../core/apps.ts'
 import { APP_ICONS_API_LEVEL, LAUNCHABLE_APPS_API_LEVEL } from '../core/protocol.ts'
 import { iconPath, PlayCatalog } from './app-labels.ts'
-import { childRequestPayload, type PushConfig, type PushSend, type PushSubscription, sameSecret, webPushSend } from './push.ts'
+import { type ChildRequestNotice, childRequestPayload, type PushConfig, type PushSend, sameSecret, TEST_PAYLOAD, webPushSend } from './push.ts'
+import { childRequestText, isChatId, TelegramBot, type TelegramConfig, TelegramError } from './telegram.ts'
 
 // @tag:parent-console
 
@@ -36,6 +37,8 @@ export interface BffOptions {
   pushSend?: PushSend
   /** The secret the sync server sends with a new child request; without it `/internal/child-request` is 404. */
   childRequestSecret?: string
+  /** The bot for the parents' Telegram group; without it Telegram is off. @tag:child-request-notify */
+  telegram?: TelegramConfig
 }
 
 const COOKIE_NAME = 'tlp.session'
@@ -71,9 +74,12 @@ export class Bff {
   private readonly push: PushConfig | undefined
   private readonly pushSend: PushSend | undefined
   private readonly childRequestSecret: string | undefined
+  private readonly telegram: TelegramBot | undefined
+  /** Group titles and the bot's name: asked of Telegram at most every few minutes, not on every open of the screen. */
+  private readonly telegramNames = new Map<string, { name: string, at: number }>()
   readonly server: Server
 
-  constructor ({ store, api, basePath = '/api', pollMs = DEFAULT_POLL_MS, fastPollMs = DEFAULT_FAST_POLL_MS, now = Date.now, playFetch, push, pushSend, childRequestSecret }: BffOptions) {
+  constructor ({ store, api, basePath = '/api', pollMs = DEFAULT_POLL_MS, fastPollMs = DEFAULT_FAST_POLL_MS, now = Date.now, playFetch, push, pushSend, childRequestSecret, telegram }: BffOptions) {
     this.store = store
     this.api = api
     this.basePath = basePath.replace(/\/+$/, '')
@@ -84,6 +90,7 @@ export class Bff {
     this.push = push
     this.pushSend = push && (pushSend ?? webPushSend(push))
     this.childRequestSecret = childRequestSecret || undefined
+    this.telegram = telegram && new TelegramBot(telegram)
     this.server = createServer((request, response) => {
       this.handle(request, response).catch((error) => this.fail(response, error))
     })
@@ -247,6 +254,7 @@ export class Bff {
     if (needsLaunchable(name)) context.launchable = await this.launchableOf(session, context)
     if (needsLabels(name)) context.labels = await this.labelsOf(session, context, name)
     if (needsInvitations(name)) context.invitations = await this.invitationsOf(session)
+    if (needsNotify(name)) context.notify = await this.notifyOf(session)
     const data = buildView(name, context)
     send(response, 200, staleSince === undefined ? { data } : { data, staleSince })
   }
@@ -274,6 +282,10 @@ export class Bff {
         if (requireString(body, 'word').trim().toLowerCase() !== DELETE_FAMILY_WORD) throw new BadRequestError(`the confirmation word must be «${DELETE_FAMILY_WORD}»`, `type «${DELETE_FAMILY_WORD}» to delete the family`)
         await client.deleteFamily(requireString(body, 'mailAuthToken'))
       }
+      if (NOTIFY_INTENTS.includes(name)) {
+        await this.notifyIntent(session, name, body)
+        return state
+      }
       if (SIGNING_OUT_INTENTS.includes(name)) return null
       if (FAMILY_INTENTS.includes(name)) return client.sync()
       const { actions, schedules } = buildIntent(name, { state, now: this.now(), schedulesOf: this.schedulesOf(session) }, body)
@@ -298,6 +310,7 @@ export class Bff {
     if (needsLaunchable(view)) context.launchable = await this.launchableOf(session, context)
     if (needsLabels(view)) context.labels = await this.labelsOf(session, context, view)
     if (needsInvitations(view)) context.invitations = await this.invitationsOf(session)
+    if (needsNotify(view)) context.notify = await this.notifyOf(session)
     send(response, 200, { data: buildView(view, context) })
   }
 
@@ -443,13 +456,13 @@ export class Bff {
     if (!URL.canParse(endpoint) || new URL(endpoint).protocol !== 'https:') throw new BadRequestError('endpoint must be an https URL')
     const keys = body.keys as Record<string, unknown> | undefined
     if (typeof keys !== 'object' || keys === null) throw new BadRequestError('keys must be an object with p256dh and auth')
-    this.store.savePushSubscription(session, { endpoint, keys: { p256dh: requireString(keys, 'p256dh'), auth: requireString(keys, 'auth') } })
+    this.store.savePushSubscription(session, { endpoint, keys: { p256dh: requireString(keys, 'p256dh'), auth: requireString(keys, 'auth') } }, request.headers['user-agent'] ?? '')
     send(response, 200, { ok: true })
   }
 
   /**
-   * The sync server tells about a new child request (its CHILD_REQUEST_WEBHOOK_URL); every browser
-   * of the family that asked for it gets a push. A subscription the push service calls gone is dropped.
+   * The sync server tells about a new child request (its CHILD_REQUEST_WEBHOOK_URL); it goes to the
+   * family's Telegram group, if on, and to every browser of the family that asked for it.
    */
   // @tag:child-request-notify
   private async handleChildRequest (request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -459,39 +472,146 @@ export class Bff {
       return send(response, 403, { error: { kind: 'sync-rejected', title: 'wrong child request secret', signInAgain: false } })
     }
     const body = await readJson(request)
-    const familyId = requireString(body, 'familyId')
-    const requestId = requireString(body, 'requestId')
-    const payload = JSON.stringify(childRequestPayload({
-      familyId,
-      requestId,
+    const notice: ChildRequestNotice = {
+      familyId: requireString(body, 'familyId'),
+      requestId: requireString(body, 'requestId'),
       childName: requireString(body, 'childName'),
       deviceName: requireString(body, 'deviceName'),
       appTitle: requireString(body, 'appTitle'),
       categoryTitle: typeof body.categoryTitle === 'string' ? body.categoryTitle : '',
       word: typeof body.word === 'string' ? body.word : ''
-    }))
+    }
+    const [telegram, pushed] = await Promise.all([
+      this.telegramChildRequest(notice),
+      this.pushToFamily(notice.familyId, JSON.stringify(childRequestPayload(notice)))
+    ])
+    console.log(`child request ${notice.requestId}: ${pushResult(pushed)}`)
+    send(response, 200, { telegram, subscriptions: pushed.subscriptions, removed: pushed.removed })
+  }
+
+  // @tag:child-request-notify
+  private async telegramChildRequest (notice: ChildRequestNotice): Promise<'sent' | 'off' | 'failed'> {
+    const settings = this.notifySettingsOf(notice.familyId)
+    if (!this.telegram || !settings.telegramEnabled || !settings.telegramChatId) return 'off'
+    try {
+      await this.telegram.send(settings.telegramChatId, childRequestText(notice, this.telegram.consoleUrl))
+      console.log(`sent Telegram notice about child request ${notice.requestId}`)
+      return 'sent'
+    } catch (error) {
+      console.warn(`failure while sending Telegram notice about child request ${notice.requestId}: ${messageOf(error)}`)
+      return 'failed'
+    }
+  }
+
+  /** Every browser of the family gets the payload; one the push service calls gone (404, 410) is dropped. */
+  // @tag:child-request-notify
+  private async pushToFamily (familyId: string, payload: string): Promise<PushResult> {
     const subscriptions = this.pushSend ? this.store.listPushSubscriptions(familyId) : []
-    let sent = 0
-    let removed = 0
-    const failed: string[] = []
+    const result: PushResult = { subscriptions: subscriptions.length, sent: 0, removed: 0, failed: [] }
     await Promise.all(subscriptions.map(async (subscription) => {
       try {
         await this.pushSend!(subscription, payload)
-        sent++
+        this.store.savePushSent(subscription.endpoint, this.now())
+        result.sent++
       } catch (error) {
         const statusCode = (error as { statusCode?: unknown }).statusCode
         const host = new URL(subscription.endpoint).host
         if (statusCode === 404 || statusCode === 410) {
           this.store.deletePushSubscription(familyId, subscription.endpoint)
-          removed++
+          result.removed++
         } else {
-          failed.push(`${host} ${String(statusCode ?? 'no answer')}`)
-          console.warn(`web push to ${host} for family ${familyId}: ${error instanceof Error ? error.message : String(error)}`)
+          result.failed.push(`${host} ${String(statusCode ?? 'no answer')}`)
+          console.warn(`web push to ${host} for family ${familyId}: ${messageOf(error)}`)
         }
       }
     }))
-    console.log(`child request ${requestId}: web push to ${subscriptions.length} subscriptions, sent ${sent}, removed ${removed}, failed ${failed.length}${failed.length ? ` (${failed.join(', ')})` : ''}`)
-    send(response, 200, { subscriptions: subscriptions.length, removed })
+    return result
+  }
+
+  // --- экран «Уведомления» ----------------------------------------------------------------
+
+  /** A family that never saved its settings gets the server's group (TELEGRAM_CHAT_ID), on when there is one. */
+  // @tag:child-request-notify
+  private notifySettingsOf (familyId: string): NotifySettings {
+    const chatId = this.telegram?.defaultChatId ?? ''
+    return this.store.findNotifySettings(familyId) ?? { telegramEnabled: chatId !== '', telegramChatId: chatId }
+  }
+
+  // @tag:child-request-notify
+  private async notifyOf (session: StoredSession): Promise<NotifyContext> {
+    return {
+      telegram: await this.telegramOf(session.familyId),
+      pushOn: this.pushSend !== undefined,
+      subscriptions: this.store.listPushSubscriptions(session.familyId),
+      cookieId: session.cookieId
+    }
+  }
+
+  // @tag:child-request-notify
+  private async telegramOf (familyId: string): Promise<NotifyContext['telegram']> {
+    if (!this.telegram) return null
+    const telegram = this.telegram
+    const { telegramEnabled, telegramChatId } = this.notifySettingsOf(familyId)
+    const bot = await this.telegramName('', () => telegram.username()).catch(() => null)
+    if (!telegramChatId) return { enabled: telegramEnabled, chatId: '', chat: null, problem: null, bot }
+    try {
+      const chat = await this.telegramName(telegramChatId, async () => (await telegram.chat(telegramChatId)).title)
+      return { enabled: telegramEnabled, chatId: telegramChatId, chat, problem: null, bot }
+    } catch (error) {
+      return { enabled: telegramEnabled, chatId: telegramChatId, chat: null, problem: messageOf(error), bot }
+    }
+  }
+
+  /** `chatId` '' is the bot itself. */
+  private async telegramName (chatId: string, ask: () => Promise<string>): Promise<string> {
+    const known = this.telegramNames.get(chatId)
+    if (known && this.now() - known.at < TELEGRAM_NAME_TTL_MS) return known.name
+    const name = await ask()
+    this.telegramNames.set(chatId, { name, at: this.now() })
+    return name
+  }
+
+  // @tag:child-request-notify
+  private async notifyIntent (session: StoredSession, name: string, body: Record<string, unknown>): Promise<void> {
+    if (name === 'notify-browser-remove') return this.store.deletePushSubscriptionById(session.familyId, requireString(body, 'id'))
+    if (name === 'notify-push-test') {
+      const pushed = await this.pushToFamily(session.familyId, JSON.stringify(TEST_PAYLOAD))
+      console.log(`test notice for family ${session.familyId}: ${pushResult(pushed)}`)
+      if (pushed.subscriptions === 0) throw new BadRequestError('Ни один браузер не подписан на уведомления', 'включите «Уведомлять на этом устройстве» выше')
+      if (pushed.sent === 0) throw new ParentConsoleError(`Ни один браузер не принял пробное уведомление: ${pushed.failed.join(', ') || 'подписки сняты службой push'}`, 'включите уведомления в браузере заново')
+      return
+    }
+    const telegram = this.telegram
+    if (!telegram) throw new BadRequestError('Telegram на сервере не настроен', 'серверу нужен токен бота — переменная TELEGRAM_BOT_TOKEN')
+    const settings = this.notifySettingsOf(session.familyId)
+    if (name === 'notify-telegram-test') {
+      if (!settings.telegramChatId) throw new BadRequestError('Группа Telegram не задана', 'укажите id группы выше')
+      try {
+        await telegram.send(settings.telegramChatId, TELEGRAM_TEST_TEXT)
+      } catch (error) {
+        throw new ParentConsoleError(`Telegram не принял пробное сообщение: ${messageOf(error)}`, 'проверьте, что бот всё ещё в группе')
+      }
+      console.log(`sent Telegram test notice for family ${session.familyId}`)
+      return
+    }
+    // notify-telegram: the switch alone, or a new group checked by asking Telegram about it; the first group turns Telegram on
+    const enabled = typeof body.enabled === 'boolean' ? body.enabled : settings.telegramEnabled || (body.chatId !== undefined && !settings.telegramChatId)
+    let chatId = settings.telegramChatId
+    if (body.chatId !== undefined) {
+      const given = requireString(body, 'chatId').trim()
+      if (!isChatId(given)) throw new BadRequestError(`«${given}» — не id группы Telegram`, 'id группы — число, обычно с минусом: -1001234567890')
+      try {
+        const chat = await telegram.chat(given)
+        chatId = chat.id
+        this.telegramNames.set(chatId, { name: chat.title, at: this.now() })
+      } catch (error) {
+        if (!(error instanceof TelegramError)) throw error
+        const bot = await this.telegramName('', () => telegram.username()).catch(() => 'бота')
+        throw new BadRequestError(`Бот не видит группу ${given}: ${error.message}`, `добавьте ${bot} в группу и проверьте id`)
+      }
+    }
+    if (enabled && !chatId) throw new BadRequestError('Группа Telegram не задана', 'сначала укажите id группы')
+    this.store.saveNotifySettings(session.familyId, { telegramEnabled: enabled, telegramChatId: chatId })
   }
 
   /**
@@ -671,6 +791,19 @@ function readCookie (header: string | undefined, name: string): string | undefin
 function cookie (name: string, value: string, maxAgeSeconds = 90 * 24 * 60 * 60): string {
   return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAgeSeconds}`
 }
+
+// @tag:child-request-notify
+const NOTIFY_INTENTS = ['notify-telegram', 'notify-telegram-test', 'notify-push-test', 'notify-browser-remove']
+const TELEGRAM_NAME_TTL_MS = 10 * 60 * 1000
+const TELEGRAM_TEST_TEXT = 'Пробное сообщение TimeLimit Control: так будут приходить просьбы ребёнка'
+
+interface PushResult { subscriptions: number, sent: number, removed: number, failed: string[] }
+
+/** `removed` — dropped on 404/410; in brackets — the push service's host and its answer, `no answer` when there was none. */
+const pushResult = (result: PushResult): string =>
+  `web push to ${result.subscriptions} subscriptions, sent ${result.sent}, removed ${result.removed}, failed ${result.failed.length}${result.failed.length ? ` (${result.failed.join(', ')})` : ''}`
+
+const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 // @tag:adult-role
 const DELETE_FAMILY_WORD = 'удалить'

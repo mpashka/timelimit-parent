@@ -8,6 +8,7 @@ import { DeleteFamily, Parents } from './parents.tsx'
 import { roleOf } from '../shared/adult-role.ts'
 import { Requests } from './requests.tsx'
 import { PushToggle, registerServiceWorker } from './push.tsx'
+import { Notify } from './notify.tsx'
 import { CategoryDetails } from './category.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { ViewCategories } from './view-categories.tsx'
@@ -56,6 +57,10 @@ const NAV: Array<{ title: string, icon: IconName, items: Array<{ path: string, t
 ]
 
 const FAMILY = 'family'
+const NOTIFY = 'notify' // @tag:child-request-notify
+
+/** Screens for the whole family, under the line of the Nav: they work with no child in the family yet. */
+const FAMILY_SCREENS: Record<string, string> = { [FAMILY]: 'Семья', [NOTIFY]: 'Уведомления' }
 
 /** What a route draws: its Nav.Item, the view it loads and the screen. */
 interface Screen { nav: string, view: string | null, body: ComponentChildren }
@@ -84,6 +89,7 @@ function screenOf (address: string): Screen {
   if (route === 'manage/schedules') return { nav: route, view: 'schedules', body: <ManageSchedules /> }
   if (route === 'manage/sites') return { nav: route, view: 'sites', body: <Sites /> }
   if (route === FAMILY) return { nav: FAMILY, view: 'parents', body: <Parents /> }
+  if (route === NOTIFY) return { nav: NOTIFY, view: 'notify', body: <Notify /> }
   if (route === 'family/delete') return { nav: FAMILY, view: 'parents', body: <DeleteFamily /> }
   return { nav: 'view/categories', view: 'now', body: <ViewCategories /> }
 }
@@ -197,7 +203,7 @@ function Console ({ family, familyStale, revision, reload, leave }: {
   const screen = screenOf(route)
   const kids = family.children
   const child = kids.find((kid) => kid.id === childId) ?? kids[0]
-  const viewName = child === undefined && screen.nav !== FAMILY ? null : screen.view
+  const viewName = child === undefined && !(screen.nav in FAMILY_SCREENS) ? null : screen.view
   const screenView = useView<unknown>(viewName, child?.id, revision)
   const latest = useRef<unknown>(null)
   latest.current = screenView.data
@@ -257,9 +263,9 @@ function Console ({ family, familyStale, revision, reload, leave }: {
   }
 
   if (!child) {
-    const familyScreen = screen.nav === FAMILY
+    const familyScreen = screen.nav in FAMILY_SCREENS
     return (
-      <App.Provider value={{ family, now, view: screenView.data, pending, run, showError, role }}>
+      <App.Provider value={{ family, now, view: screenView.data, pending, run, showError, role, reload }}>
         <main class='page signin'>
           {familyScreen ? screenView.data === null ? <p class='muted'>{screenView.problem ?? 'Загружаем…'}</p> : screen.body : null}
           {familyScreen ? null : role === 'member' ? <p>В семье пока нет детей — добавит их управляющий или админ.</p> : <AddChildForm run={run} />}
@@ -271,7 +277,7 @@ function Console ({ family, familyStale, revision, reload, leave }: {
     )
   }
 
-  const context: AppContext = { family, child, now, view: screenView.data, pending, run, showError, role }
+  const context: AppContext = { family, child, now, view: screenView.data, pending, run, showError, role, reload }
   const stale = screenView.staleSince ?? familyStale
   const askToLeave = () => {
     if (confirm('Выйти из веб-админки? Для входа снова понадобится Google-аккаунт или код из письма.')) void leave()
@@ -291,7 +297,7 @@ function Console ({ family, familyStale, revision, reload, leave }: {
     <App.Provider value={context}>
       <header class='top'>
         <button type='button' class='nav-open' aria-label='Разделы' aria-expanded={navOpen} onClick={() => setNavOpen(true)}><Icon name='menu' /></button>
-        <div class='where'>{where ? <><span class='muted small'>{where.group}</span><b>{where.title}</b></> : <b>Семья</b>}</div>
+        <div class='where'>{where ? <><span class='muted small'>{where.group}</span><b>{where.title}</b></> : <b>{FAMILY_SCREENS[screen.nav] ?? 'Семья'}</b>}</div>
         <div class='who'>
           {kids.length > 1
             ? (
@@ -336,7 +342,7 @@ function Console ({ family, familyStale, revision, reload, leave }: {
   )
 }
 
-/** Nav: a column at the left in a browser, a drawer from the left on a phone; Семья and Parent PIN under the line. */
+/** Nav: a column at the left in a browser, a drawer from the left on a phone; Семья, Уведомления and Parent PIN under the line. */
 function Nav ({ current, open, close, navigate, parentCode }: {
   current: string, open: boolean, close: () => void, navigate: (event: MouseEvent) => void, parentCode: boolean
 }) {
@@ -361,6 +367,7 @@ function Nav ({ current, open, close, navigate, parentCode }: {
         ))}
         <hr />
         <a class='nav-title' {...link(FAMILY)}><Icon name='users' />Семья</a>
+        <a class='nav-title' {...link(NOTIFY)}><Icon name='bell' />Уведомления</a>
         {parentCode ? <ParentCode /> : null}
       </nav>
     </>

@@ -234,13 +234,38 @@ async function startMockBff () {
   }
   // @tag:child-request-notify throwaway VAPID keys, so the push switch shows; nothing is pushed in the mock
   const { generateVAPIDKeys } = await import('web-push')
+  const store = new BffStore(':memory:')
+  mockPushBrowsers(store)
   const bff = new Bff({
-    store: new BffStore(':memory:'),
+    store,
     api: new TimelimitApi({ serverUrl: 'https://mock.invalid', fetchImpl }),
-    push: { ...generateVAPIDKeys(), subject: 'mailto:mock@example.invalid' }
+    push: { ...generateVAPIDKeys(), subject: 'mailto:mock@example.invalid' },
+    telegram: { botToken: 'mock', defaultChatId: '-1001234567890', consoleUrl: '', fetch: mockTelegram }
   })
   await bff.listen(0)
   return `http://127.0.0.1:${bff.server.address().port}`
+}
+
+/** @tag:child-request-notify Telegram as the mock's bot sees it: one group it is in; a message is only printed. */
+async function mockTelegram (url, init) {
+  const method = new URL(url).pathname.split('/').pop()
+  const body = JSON.parse(init.body)
+  if (method === 'getMe') return Response.json({ ok: true, result: { username: 'mock_family_bot' } })
+  if (String(body.chat_id) !== '-1001234567890') return Response.json({ ok: false, description: 'Bad Request: chat not found' }, { status: 400 })
+  if (method === 'getChat') return Response.json({ ok: true, result: { id: -1001234567890, title: 'Родители Миши', type: 'supergroup' } })
+  console.log('telegram', method, body.text)
+  return Response.json({ ok: true, result: {} })
+}
+
+/** @tag:child-request-notify Two browsers of the second parent, so the list on «Уведомления» is not empty; pushes to them fail in the mock. */
+function mockPushBrowsers (store) {
+  const session = store.createSession({ sessionToken: 'mock-other', sessionId: 'sess02', familyId: 'fam1', userId: 'parnt1' })
+  const browsers = [
+    ['https://fcm.googleapis.com/fcm/send/mock-phone', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 YaBrowser/24.12 Mobile Safari/537.36'],
+    ['https://updates.push.services.mozilla.com/wpush/v2/mock-laptop', 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0']
+  ]
+  for (const [endpoint, userAgent] of browsers) store.savePushSubscription(session, { endpoint, keys: { p256dh: 'mock', auth: 'mock' } }, userAgent)
+  store.savePushSent(browsers[0][0], Date.now() - 3 * 60 * 60 * 1000)
 }
 
 function proxy (req, res, target) {

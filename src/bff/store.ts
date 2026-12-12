@@ -19,6 +19,21 @@ export interface StoredSession {
   lastUsedAt: number
 }
 
+/** A browser that asked for notifications: `id` names it to the console, `lastSentAt` is the last push its service took. */
+// @tag:child-request-notify
+export interface StoredPushSubscription extends PushSubscription {
+  id: string
+  cookieId: string
+  userId: string
+  userAgent: string
+  createdAt: number
+  lastSentAt: number | null
+}
+
+/** Where a family's child requests go besides its browsers; `telegramChatId` is empty while no group is set. */
+// @tag:child-request-notify
+export interface NotifySettings { telegramEnabled: boolean, telegramChatId: string }
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS sessions (
     cookie_id TEXT PRIMARY KEY,
@@ -66,9 +81,22 @@ const SCHEMA = `
     user_id TEXT NOT NULL,
     p256dh TEXT NOT NULL,
     auth TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    user_agent TEXT NOT NULL DEFAULT '',
+    last_sent_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS notify_settings (
+    family_id TEXT PRIMARY KEY,
+    telegram_enabled INTEGER NOT NULL,
+    telegram_chat_id TEXT NOT NULL
   );
 `
+
+/** Columns added after their table was first created: `CREATE TABLE IF NOT EXISTS` leaves an older table as it was. */
+const ADDED_COLUMNS: Array<{ table: string, column: string, definition: string }> = [
+  { table: 'push_subscriptions', column: 'user_agent', definition: "TEXT NOT NULL DEFAULT ''" },
+  { table: 'push_subscriptions', column: 'last_sent_at', definition: 'INTEGER' }
+]
 
 /**
  * What Google Play said about a package. `found` is null until Play has answered at all;
@@ -100,6 +128,10 @@ export class BffStore {
     this.db.exec('PRAGMA journal_mode = WAL')
     this.db.exec('PRAGMA foreign_keys = ON')
     this.db.exec(SCHEMA)
+    for (const { table, column, definition } of ADDED_COLUMNS) {
+      const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+      if (!columns.some((each) => each.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+    }
   }
 
   createSession (session: Omit<StoredSession, 'cookieId' | 'lastUsedAt'>): StoredSession {
@@ -230,12 +262,12 @@ export class BffStore {
    * notifications too, and a browser signed in again re-binds its row.
    */
   // @tag:child-request-notify
-  savePushSubscription (session: StoredSession, subscription: PushSubscription): void {
+  savePushSubscription (session: StoredSession, subscription: PushSubscription, userAgent: string): void {
     this.db.prepare(`
-      INSERT INTO push_subscriptions (endpoint, cookie_id, family_id, user_id, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO push_subscriptions (endpoint, cookie_id, family_id, user_id, p256dh, auth, created_at, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (endpoint) DO UPDATE SET cookie_id = excluded.cookie_id, family_id = excluded.family_id, user_id = excluded.user_id,
-        p256dh = excluded.p256dh, auth = excluded.auth
-    `).run(subscription.endpoint, session.cookieId, session.familyId, session.userId, subscription.keys.p256dh, subscription.keys.auth, Date.now())
+        p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent
+    `).run(subscription.endpoint, session.cookieId, session.familyId, session.userId, subscription.keys.p256dh, subscription.keys.auth, Date.now(), userAgent)
   }
 
   // @tag:child-request-notify
@@ -243,10 +275,49 @@ export class BffStore {
     this.db.prepare('DELETE FROM push_subscriptions WHERE family_id = ? AND endpoint = ?').run(familyId, endpoint)
   }
 
+  /** The oldest first, the order the family subscribed in. */
   // @tag:child-request-notify
-  listPushSubscriptions (familyId: string): PushSubscription[] {
-    const rows = this.db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE family_id = ?').all(familyId) as Array<{ endpoint: string, p256dh: string, auth: string }>
-    return rows.map((row) => ({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }))
+  listPushSubscriptions (familyId: string): StoredPushSubscription[] {
+    const rows = this.db.prepare(`
+      SELECT rowid AS id, endpoint, p256dh, auth, cookie_id, user_id, user_agent, created_at, last_sent_at FROM push_subscriptions WHERE family_id = ? ORDER BY created_at
+    `).all(familyId) as Array<Record<string, string | number | null>>
+    return rows.map((row) => ({
+      id: String(row.id),
+      endpoint: row.endpoint as string,
+      keys: { p256dh: row.p256dh as string, auth: row.auth as string },
+      cookieId: row.cookie_id as string,
+      userId: row.user_id as string,
+      userAgent: row.user_agent as string,
+      createdAt: row.created_at as number,
+      lastSentAt: row.last_sent_at as number | null
+    }))
+  }
+
+  // @tag:child-request-notify
+  deletePushSubscriptionById (familyId: string, id: string): void {
+    this.db.prepare('DELETE FROM push_subscriptions WHERE family_id = ? AND rowid = ?').run(familyId, Number(id))
+  }
+
+  // @tag:child-request-notify
+  savePushSent (endpoint: string, at: number): void {
+    this.db.prepare('UPDATE push_subscriptions SET last_sent_at = ? WHERE endpoint = ?').run(at, endpoint)
+  }
+
+  // --- каналы уведомлений о просьбах ребёнка, на семью ---------------------------------
+
+  // @tag:child-request-notify
+  findNotifySettings (familyId: string): NotifySettings | undefined {
+    const row = this.db.prepare('SELECT telegram_enabled, telegram_chat_id FROM notify_settings WHERE family_id = ?')
+      .get(familyId) as { telegram_enabled: number, telegram_chat_id: string } | undefined
+    return row && { telegramEnabled: row.telegram_enabled === 1, telegramChatId: row.telegram_chat_id }
+  }
+
+  // @tag:child-request-notify
+  saveNotifySettings (familyId: string, settings: NotifySettings): void {
+    this.db.prepare(`
+      INSERT INTO notify_settings (family_id, telegram_enabled, telegram_chat_id) VALUES (?, ?, ?)
+      ON CONFLICT (family_id) DO UPDATE SET telegram_enabled = excluded.telegram_enabled, telegram_chat_id = excluded.telegram_chat_id
+    `).run(familyId, settings.telegramEnabled ? 1 : 0, settings.telegramChatId)
   }
 
   close (): void {
