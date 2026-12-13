@@ -8,7 +8,7 @@ import { DeleteFamily, Parents } from './parents.tsx'
 import { roleOf } from '../shared/adult-role.ts'
 import { Requests } from './requests.tsx'
 import { PushToggle, registerServiceWorker } from './push.tsx'
-import { Notify } from './notify.tsx'
+import { Notify, NotifyChannels } from './notify.tsx'
 import { CategoryDetails } from './category.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { ViewCategories } from './view-categories.tsx'
@@ -91,6 +91,7 @@ function screenOf (address: string): Screen {
   if (route === 'manage/sites') return { nav: route, view: 'sites', body: <Sites /> }
   if (route === FAMILY) return { nav: FAMILY, view: 'parents', body: <Parents /> }
   if (route === NOTIFY) return { nav: NOTIFY, view: 'notify', body: <Notify /> }
+  if (route === `${NOTIFY}/channels`) return { nav: NOTIFY, view: 'notify', body: <NotifyChannels /> }
   if (route === 'family/delete') return { nav: FAMILY, view: 'parents', body: <DeleteFamily /> }
   return { nav: 'view/categories', view: 'now', body: <ViewCategories /> }
 }

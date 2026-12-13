@@ -27,6 +27,7 @@ export function Notify () {
   return (
     <>
       <p class='muted'>Куда приходят просьбы ребёнка. Настройки общие на всю семью.</p>
+      <div class='chips'><button type='button' class='primary' onClick={() => { location.hash = '#/notify/channels' }}>Настроить каналы</button></div>
       <Telegram telegram={view.telegram} />
       <section class='card'>
         <h2>Браузеры</h2>
@@ -59,7 +60,7 @@ export function Notify () {
       </section>
       <section class='card'>
         <h2>Android</h2>
-        <p class='muted small'>Уведомление приходит на телефон родителя, пока на нём работает TimeLimit. Настроек нет.</p>
+        <p class='muted small'>Уведомление приходит на телефон родителя, пока на нём работает TimeLimit; на каких — «Настроить каналы». Включается только на самом телефоне.</p>
       </section>
     </>
   )
@@ -108,6 +109,81 @@ function Telegram ({ telegram }: { telegram: NotifyView['telegram'] }) {
         </div>
       </form>
       {telegram.chatId ? <div class='chips'><ActionButton work={telegramTest}>Отправить пробное</ActionButton></div> : null}
+    </section>
+  )
+}
+
+/** «Настроить каналы» (tim-95#23): which device of the parents gets requests by which channel, switched in place where the console can. */
+export function NotifyChannels () {
+  const view = useScreen<NotifyView>()
+  const { reload } = useFamily()
+  const own = view.push.browsers.find((browser) => browser.thisBrowser)
+  const others = view.push.browsers.filter((browser) => !browser.thisBrowser)
+  const none = <td data-label='Android' class='muted'>—</td>
+  return (
+    <>
+      <p><a href='#/notify'>← Уведомления</a></p>
+      <section class='card scroll'>
+        <h2>Каналы по устройствам</h2>
+        <table class='channels'>
+          <thead><tr><th>Устройство</th><th>Web Push</th><th>Android</th></tr></thead>
+          <tbody>
+            {view.push.on
+              ? (
+                <tr>
+                  <td><b>{own ? `${own.browser} (этот)` : 'Этот браузер'}</b>{own?.who ? <div class='muted small'>{own.who}</div> : null}</td>
+                  <td data-label='Web Push'><PushToggle onChange={reload} /></td>
+                  {none}
+                </tr>
+                )
+              : null}
+            {others.map((browser) => (
+              <tr key={browser.id}>
+                <td><b>{browser.browser}</b><div class='muted small'>{browser.who ?? 'взрослый не в семье'}</div></td>
+                <td data-label='Web Push'><Switch on work={removeBrowser(browser.id, browser.browser)}><span class='small'>включено</span></Switch></td>
+                {none}
+              </tr>
+            ))}
+            {view.android.map((device) => (
+              <tr key={device.id}>
+                <td><b>{device.name}</b><div class='muted small'>{device.who} · TimeLimit</div></td>
+                <td data-label='Web Push' class='muted'>—</td>
+                <td data-label='Android'>
+                  {device.on ? 'включено' : 'нет'}
+                  <div class='muted small'>
+                    {device.on
+                      ? 'выключается в настройках уведомлений Android для TimeLimit на устройстве'
+                      : 'TimeLimit на устройстве спрашивает пароль родителя: войдите там с «Don\'t ask again at this device»'}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {view.push.on ? null : <p class='muted small'>Web Push на сервере выключен: нет ключей VAPID.</p>}
+        {view.android.length === 0 ? <p class='muted small'>Устройств семьи с TimeLimit, где выбран родитель, нет.</p> : null}
+        <p class='muted small'>
+          Браузер и TimeLimit на одном телефоне — две строки: сервер не знает, что это одно устройство.
+          Браузер, выключенный отсюда, подпишется снова, как только в нём откроют админку; насовсем — переключателем в нём самом.
+          Android-уведомление приходит, пока TimeLimit на устройстве работает, и включается только на самом устройстве.
+        </p>
+      </section>
+      <TelegramChannel telegram={view.telegram} />
+    </>
+  )
+}
+
+/** Telegram is not on a device: the message goes to the group, every member sees it. */
+function TelegramChannel ({ telegram }: { telegram: NotifyView['telegram'] }) {
+  return (
+    <section class='card'>
+      <h2>Telegram</h2>
+      {telegram === null
+        ? <p class='muted small'>Бот Telegram на сервере не настроен.</p>
+        : telegram.chatId
+          ? <Switch on={telegram.enabled} work={telegramSwitch(telegram.enabled)}>Группа «{telegram.chat ?? telegram.chatId}»</Switch>
+          : <p class='muted small'>Группа не задана — <a href='#/notify'>задать</a>.</p>}
+      <p class='muted small'>Не устройство: сообщение уходит в группу, его видит каждый её участник на всех своих устройствах.</p>
     </section>
   )
 }

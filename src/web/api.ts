@@ -303,6 +303,8 @@ export interface NotifyView {
     on: boolean
     browsers: Array<{ id: string, browser: string, who: string | null, subscribedAt: number, lastSentAt: number | null, thisBrowser: boolean }>
   }
+  /** Family devices with TimeLimit where a parent is chosen; `on` — the parent stays signed in there, so a request shows. */
+  android: Array<{ id: string, name: string, who: string, on: boolean }>
 }
 
 export interface WebConfig { googleClientId?: string, apiUrl?: string }

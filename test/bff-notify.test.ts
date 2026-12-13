@@ -40,6 +40,11 @@ async function startBff ({ role }: { role?: 'manager' | 'member' } = {}) {
       if (body.status.users !== '') return Response.json({ apiLevel: 11, fullVersion: 1 })
       const status = fullStatus()
       if (role) status.users!.data.find((user) => user.id === 'parnt1')!.adultRole = role
+      const tablet = status.devices!.data.find((device) => device.deviceId === 'devC01')!
+      status.devices!.data.push(
+        { ...tablet, deviceId: 'devP02', name: 'Pixel', currentUserId: 'parnt1', isUserKeptSignedIn: true },
+        { ...tablet, deviceId: 'devP03', name: 'Tab', currentUserId: 'parnt1', isUserKeptSignedIn: false }
+      )
       return Response.json(status)
     }
     return Response.json({})
@@ -135,6 +140,16 @@ test('a member sees the settings and may change none of them', async () => {
   }
   assert.equal((await settings()).telegram.enabled, true)
   assert.deepEqual(sent, [])
+})
+
+test('channels list the devices with TimeLimit where a parent is chosen, on while the parent stays signed in', async () => {
+  const { settings } = await startBff()
+
+  // the parent session device (cAppVersion 0) and the child's tablets are not among them
+  assert.deepEqual((await settings()).android, [
+    { id: 'devP02', name: 'Pixel', who: 'Родитель', on: true },
+    { id: 'devP03', name: 'Tab', who: 'Родитель', on: false }
+  ])
 })
 
 test('a browser is named by its user agent', () => {

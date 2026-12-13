@@ -114,6 +114,15 @@ function mockTimeOnDevices (fixture, kid) {
   kid.categoryForNotAssignedApps = 'unsort'
 }
 
+/** @tag:child-request-notify Two phones of the parent with TimeLimit for «Настроить каналы»: one keeps the parent signed in, one asks the password. */
+function mockParentPhones (fixture) {
+  const phone = fixture.devices.data.find((d) => d.deviceId === 'devC02')
+  fixture.devices.data.push(
+    { ...phone, deviceId: 'devP02', name: 'Pixel 8', model: 'Pixel 8', currentUserId: 'parnt1', isUserKeptSignedIn: true },
+    { ...phone, deviceId: 'devP03', name: 'Galaxy Tab', model: 'SM-X200', currentUserId: 'parnt1', isUserKeptSignedIn: false }
+  )
+}
+
 /** Minutes a day per app on each device of the mock; the tail of small ones is for «Ещё N · показать». */
 const MOCK_USAGE = {
   devC01: { 'com.game': 52, 'com.google.android.youtube': 38, 'org.school': 9, 'com.roblox.client': 0, 'com.android.dialer': 0.4 },
@@ -153,6 +162,7 @@ function mockApi (fullStatus, path, body) {
   kid.newApps = [{ packageName: 'com.robtopx.geometryjump', title: 'Geometry Dash', section: 'game', installedAt: Date.now() - 75 * 60000, deviceId: 'devC01' }]
   fixture.deviceStates = [{ deviceId: 'devC01', seen: Date.now() - 20000, app: 'com.game', appSince: Date.now() - 600000 }, { deviceId: 'devC03', seen: Date.now() - 150 * 60000, app: '', appSince: 0 }]
   mockTimeOnDevices(fixture, kid)
+  mockParentPhones(fixture)
   // @tag:lift-limits @tag:app-allowance
   fixture.categoryBase.find((c) => c.categoryId === 'games1').dlu = Date.now() + 40 * 60000
   kid.appAllowances = [{ packageName: 'org.school', until: Date.now() + 50 * 60000 }]

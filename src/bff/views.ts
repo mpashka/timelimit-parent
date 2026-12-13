@@ -574,8 +574,23 @@ function viewNotify (context: ViewContext) {
         lastSentAt: subscription.lastSentAt,
         thisBrowser: subscription.cookieId === notify.cookieId
       }))
-    }
+    },
+    android: parentDevices(context.state)
   }
+}
+
+/**
+ * Family devices with TimeLimit where a parent is chosen: the app shows a child request there
+ * (`ParentRequestNotification`) only while the parent stays signed in (`isUserKeptSignedIn`).
+ * `cAppVersion` 0 is a parent session or the CLI, not an app.
+ */
+// @tag:child-request-notify
+const parentDevices = (state: FamilyState) => {
+  const adults = parents(state)
+  return state.devices.data.flatMap((device) => {
+    const adult = adults.find((user) => user.id === device.currentUserId)
+    return adult && device.cAppVersion > 0 ? [{ id: device.deviceId, name: device.name, who: adult.name, on: device.isUserKeptSignedIn }] : []
+  })
 }
 
 const views: Record<string, (context: ViewContext) => unknown> = {

@@ -542,3 +542,16 @@ button.day-bar { padding: 0; border: none; background: none; color: inherit; fon
   .week-strip .line-main { padding-left: calc(26px + var(--depth) * 14px); }
   .week-bars { padding-left: calc(12px + var(--depth) * 8px); padding-right: 8px; }
 }
+
+/* @tag:child-request-notify «Настроить каналы»: устройство × канал; на телефоне — строка-карточка, у ячейки — подпись канала */
+table.channels { width: 100%; }
+table.channels td, table.channels th { vertical-align: top; padding: 8px 14px 8px 0; white-space: normal; }
+table.channels td:first-child { min-width: 9rem; }
+table.channels .switch { min-height: 32px; }
+@media (max-width: 599px) {
+  table.channels, table.channels tbody { display: block; }
+  table.channels thead { display: none; }
+  table.channels tr { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  table.channels td { padding: 0; border: none; }
+  table.channels td[data-label]::before { content: attr(data-label); display: block; font-size: .85rem; color: var(--muted); }
+}
