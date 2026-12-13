@@ -67,7 +67,7 @@ function DeviceNameForm ({ device, draft, setDraft }: { device: DeviceWithStatus
         <input type='text' autoFocus value={draft} onInput={(event) => setDraft(event.currentTarget.value)} />
       </label>
       <div class={problem ? 'error small' : 'muted small'}>
-        {problem ?? `До ${LABEL_MAX} знаков, любой язык и эмодзи. Под этим именем планшет виден в админке и в приложении TimeLimit.`}
+        {problem ?? `До ${LABEL_MAX} знаков, любой язык и эмодзи. Под этим именем планшет виден в TimeLimit Control и в приложении TimeLimit.`}
       </div>
       <div class='chips'>
         <SubmitButton phase={phase} disabled={problem !== null || unchanged}>Переименовать</SubmitButton>

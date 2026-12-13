@@ -282,7 +282,7 @@ function Console ({ family, familyStale, revision, reload, leave }: {
   const context: AppContext = { family, child, now, view: screenView.data, pending, run, showError, role, reload }
   const stale = screenView.staleSince ?? familyStale
   const askToLeave = () => {
-    if (confirm('Выйти из веб-админки? Для входа снова понадобится Google-аккаунт или код из письма.')) void leave()
+    if (confirm('Выйти из TimeLimit Control? Для входа снова понадобится Google-аккаунт или код из письма.')) void leave()
   }
   const waiting = family.waitingRequests?.[child.id] ?? 0
   // A Nav link pressed while the requests panel is open replaces the panel's history entry, so «back» does not reopen it.

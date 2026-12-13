@@ -117,7 +117,7 @@ export function Parents () {
         ? (
           <section class='card'>
             {confirming.leaving
-              ? <p>Выйти из семьи «{family.children.map((kid) => kid.name).join(', ')}»? Вы перестанете видеть детей и планшеты, веб-админка закроется. Вернуться можно только по новому приглашению админа.</p>
+              ? <p>Выйти из семьи «{family.children.map((kid) => kid.name).join(', ')}»? Вы перестанете видеть детей и планшеты, TimeLimit Control закроется. Вернуться можно только по новому приглашению админа.</p>
               : <p>Убрать {confirming.adult.name} из семьи? Все входы {confirming.adult.mail || 'этого взрослого'} закроются; вернуться можно только по новому приглашению.</p>}
             <div class='chips'>
               <button type='button' class='primary danger own' disabled={pending !== null} onClick={() => {
@@ -147,7 +147,7 @@ export function Parents () {
             </fieldset>
             <ConfirmByCodeOption checked={confirmByCode} onChange={setConfirmByCode} />
             <button type='submit' class='primary' disabled={mail.trim() === ''}>Пригласить</button>
-            <p class='muted small'>Потом пошлите ему ссылку из строки приглашения: он войдёт в веб-админку этим адресом и согласится — до этого в семье его нет.</p>
+            <p class='muted small'>Потом пошлите ему ссылку из строки приглашения: он войдёт в TimeLimit Control этим адресом и согласится — до этого в семье его нет.</p>
           </form>
           )
         : null}
@@ -181,7 +181,7 @@ function AdultNameForm ({ adult, draft, setDraft }: { adult: Adult, draft: strin
       <label>Имя взрослого
         <input type='text' autoFocus value={draft} onInput={(event) => setDraft(event.currentTarget.value)} />
       </label>
-      <div class={problem ? 'error small' : 'muted small'}>{problem ?? `До ${LABEL_MAX} знаков. Под этим именем взрослого видят в веб-админке и на планшетах.`}</div>
+      <div class={problem ? 'error small' : 'muted small'}>{problem ?? `До ${LABEL_MAX} знаков. Под этим именем взрослого видят в TimeLimit Control и на планшетах.`}</div>
       <div class='chips'>
         <SubmitButton phase={phase} disabled={problem !== null || unchanged}>Переименовать</SubmitButton>
         <button type='button' onClick={() => setDraft(null)}>Отмена</button>

@@ -20,7 +20,7 @@ type Step =
 function joinErrorText (ex: unknown): ErrorText {
   if (ex instanceof BffError) {
     const { kind, title } = ex.failure
-    if (/not linked/.test(title)) return { title: 'Этот аккаунт Google не привязан ни к одному ребёнку', hint: 'Попросите родителя вписать его адрес в веб-админке: ребёнок → «Новое устройство» → «Google-адрес ребёнка». Или войдите другим аккаунтом.', signInAgain: false }
+    if (/not linked/.test(title)) return { title: 'Этот аккаунт Google не привязан ни к одному ребёнку', hint: 'Попросите родителя вписать его адрес в TimeLimit Control: ребёнок → «Новое устройство» → «Google-адрес ребёнка». Или войдите другим аккаунтом.', signInAgain: false }
     if (/already used/.test(title)) return { title: 'Этот вход уже использован', hint: 'Вернитесь в TimeLimit и нажмите «Sign in with Google» ещё раз.', signInAgain: false }
     if (kind === 'mail-auth-expired') return { title: 'Google не подтвердил вход', hint: 'Нажмите кнопку Google ещё раз.', signInAgain: false }
   }
@@ -59,13 +59,13 @@ export function JoinPage ({ code, googleClientId }: { code: string, googleClient
       {step.name === 'signin'
         ? (
           <>
-            <p>Войдите Google-аккаунтом ребёнка — тем, который родитель вписал в веб-админке.</p>
+            <p>Войдите Google-аккаунтом ребёнка — тем, который родитель вписал в TimeLimit Control.</p>
             {googleClientId
               ? <GoogleButton clientId={googleClientId} fedcm onCredential={(idToken) => attempt(async () => {
                 const { familyName, childName } = await join.preview(idToken)
                 setStep({ name: 'ask', idToken, familyName, childName })
               })} />
-              : <p class='error'>На этом сервере вход Google выключен — подключите устройство кодом или QR из веб-админки.</p>}
+              : <p class='error'>На этом сервере вход Google выключен — подключите устройство кодом или QR из TimeLimit Control у родителя.</p>}
           </>
           )
         : null}
@@ -88,7 +88,7 @@ export function JoinPage ({ code, googleClientId }: { code: string, googleClient
             <>
               <p>Назовите код администратору семьи:</p>
               <p class='big-code'>{step.confirmCode}</p>
-              <p>Когда он введёт его в веб-админке, вернитесь в TimeLimit — он сам закончит подключение.</p>
+              <p>Когда он введёт его в TimeLimit Control, вернитесь в TimeLimit — он сам закончит подключение.</p>
             </>
             )
           : <p><b>Готово.</b> Вернитесь в TimeLimit — он сам продолжит подключение и будет считать время {step.childName}.</p>

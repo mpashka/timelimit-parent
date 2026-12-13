@@ -90,7 +90,7 @@ export function PushToggle ({ onChange }: { onChange?: () => void } = {}) {
   if (state === 'loading' || (state === 'server-off' && problem === null)) return null
   if (state === 'server-off') return <p class='muted small'>Уведомления не настроены: {problem}</p>
   if (state === 'ios-browser') {
-    return <p class='muted small'>На iPhone и iPad уведомления приходят только в веб-админку, добавленную на экран «Домой»: «Поделиться» → «На экран „Домой“», и открыть её оттуда.</p>
+    return <p class='muted small'>На iPhone и iPad уведомления приходят только в TimeLimit Control, добавленный на экран «Домой»: «Поделиться» → «На экран „Домой“», и открыть его оттуда.</p>
   }
   if (state === 'unsupported') return <p class='muted small'>Этот браузер не умеет уведомления.</p>
   return (

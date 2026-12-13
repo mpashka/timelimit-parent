@@ -107,7 +107,7 @@ export function SignIn ({ googleClientId, onSignedIn }: { googleClientId?: strin
   return (
     <main class='page signin' data-remark={remarkOf('signin')}>
       <h1>TimeLimit Control</h1>
-      <p class='muted small account'>Веб-админка {serverLabel(apiBase())}</p>
+      <p class='muted small account'>TimeLimit Control {serverLabel(apiBase())}</p>
       {step.name === 'mail'
         ? (
           <>
@@ -138,7 +138,7 @@ export function SignIn ({ googleClientId, onSignedIn }: { googleClientId?: strin
             <label>Код из письма на {step.mail} — три слова
               <input autocapitalize='off' autocomplete='one-time-code' autocorrect='off' spellcheck={false} required value={code} onInput={(e) => setCode(e.currentTarget.value)} />
             </label>
-            <SubmitButton phase={phase}>Открыть веб-админку</SubmitButton>
+            <SubmitButton phase={phase}>Открыть TimeLimit Control</SubmitButton>
             <button type='button' class='link' onClick={restart}>Другая почта</button>
           </form>
           )
@@ -175,7 +175,7 @@ export function SignIn ({ googleClientId, onSignedIn }: { googleClientId?: strin
           )
         : null}
       <ErrorBox error={error} />
-      <p class='muted small'>Нет семьи — веб-админка создаст её. Есть — войдёт в неё под вами: устройством семьи веб-админка не становится, пароль родителя для входа не нужен. Выход — кнопка «Выйти» наверху.</p>
+      <p class='muted small'>Нет семьи — TimeLimit Control создаст её. Есть — войдёт в неё под вами, не становясь устройством семьи; пароль родителя для входа не нужен. Выход — кнопка «Выйти» наверху.</p>
       <p class='muted small'>timelimit-parent, AGPL-3.0.</p>
     </main>
   )
@@ -261,7 +261,7 @@ function AwaitingConfirmation ({ code, form, onSignedIn, onFailed }: { code: str
     <div>
       <p>Назовите этот код тому, кто вас пригласил:</p>
       <p class='big-code'>{code}</p>
-      <p class='muted small'>Когда он введёт код в своей веб-админке, эта страница сама войдёт в семью. Не закрывайте её.</p>
+      <p class='muted small'>Когда он введёт код у себя в TimeLimit Control, эта страница сама войдёт в семью. Не закрывайте её.</p>
     </div>
   )
 }

@@ -347,7 +347,7 @@ async function readFailure (response: Response): Promise<Failure> {
   } catch {
     // an answer that is not the agreed failure shape is itself a defect of the pair, reported as one
   }
-  return { kind: 'internal', title: `веб-админка ответила HTTP ${response.status}`, hint: 'обновите страницу; если повторяется — смотрите журнал службы timelimit-bff', signInAgain: false }
+  return { kind: 'internal', title: `сервер ответил HTTP ${response.status}`, hint: 'обновите страницу; если повторяется — смотрите журнал службы timelimit-bff', signInAgain: false }
 }
 
 async function call<T> (path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
