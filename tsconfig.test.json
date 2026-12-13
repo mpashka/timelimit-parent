@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "rootDir": ".", "outDir": "build", "declaration": false },
-  "files": ["src/web/format.ts"],
+  "files": ["src/web/format.ts", "src/web/remarks.ts"],
   "include": ["src", "test"],
   "exclude": ["src/web"]
 }

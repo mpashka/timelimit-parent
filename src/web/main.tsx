@@ -21,6 +21,7 @@ import { AddChildForm, AddDevice } from './setup.tsx'
 import { JoinPage } from './join.tsx'
 import { SignIn } from './signin.tsx'
 import { Sites } from './sites.tsx'
+import { remarkOf } from './remarks.ts'
 import { clearLocal, forgetLegacySecrets, readLocal, writeLocal } from './store.ts'
 import { Account, App, type AppContext, type IntentCall, Toast, type ToastMessage, useView, WAIT_INDICATOR_DELAY_MS, type Work } from './ui.tsx'
 
@@ -266,7 +267,7 @@ function Console ({ family, familyStale, revision, reload, leave }: {
     const familyScreen = screen.nav in FAMILY_SCREENS
     return (
       <App.Provider value={{ family, now, view: screenView.data, pending, run, showError, role, reload }}>
-        <main class='page signin'>
+        <main class='page signin' data-remark={remarkOf(screen.nav)}>
           {familyScreen ? screenView.data === null ? <p class='muted'>{screenView.problem ?? 'Загружаем…'}</p> : screen.body : null}
           {familyScreen ? null : role === 'member' ? <p>В семье пока нет детей — добавит их управляющий или админ.</p> : <AddChildForm run={run} />}
           <p>{familyScreen ? <a href='#/'>← Назад</a> : <a href='#/family'>Семья</a>}</p>
@@ -295,7 +296,7 @@ function Console ({ family, familyStale, revision, reload, leave }: {
 
   return (
     <App.Provider value={context}>
-      <header class='top'>
+      <header class='top' data-remark={remarkOf('header')}>
         <button type='button' class='nav-open' aria-label='Разделы' aria-expanded={navOpen} onClick={() => setNavOpen(true)}><Icon name='menu' /></button>
         <div class='where'>{where ? <><span class='muted small'>{where.group}</span><b>{where.title}</b></> : <b>{FAMILY_SCREENS[screen.nav] ?? 'Семья'}</b>}</div>
         <div class='who'>
@@ -331,7 +332,7 @@ function Console ({ family, familyStale, revision, reload, leave }: {
         : null}
       {family.message ? <div class='banner'>Сообщение сервера: {family.message}</div> : null}
       <Nav current={screen.nav} open={navOpen} close={() => setNavOpen(false)} navigate={navigate} parentCode={role !== 'member'} />
-      <main class='page'>
+      <main class='page' data-remark={remarkOf(screen.nav)}>
         {viewName !== null && screenView.data === null
           ? <p class='muted'>{screenView.problem ? <a href='#/'>← На главную</a> : 'Загружаем…'}</p>
           : screen.body}
@@ -356,7 +357,7 @@ function Nav ({ current, open, close, navigate, parentCode }: {
   return (
     <>
       {open ? <div class='scrim nav-scrim' onClick={close} /> : null}
-      <nav class={`nav ${open ? 'open' : ''}`} aria-label='Разделы'>
+      <nav class={`nav ${open ? 'open' : ''}`} aria-label='Разделы' data-remark={remarkOf('nav')}>
         {NAV.map((group) => (
           <div key={group.title} class='nav-group'>
             <div class='nav-title'><Icon name={group.icon} />{group.title}</div>
@@ -389,7 +390,7 @@ function RequestsPanel ({ childId, revision, close }: { childId: string, revisio
   return (
     <>
       <div class='scrim' onClick={close} />
-      <aside class='panel' aria-label='Просьбы'>
+      <aside class='panel' aria-label='Просьбы' data-remark={remarkOf('requests')}>
         <div class='row'>
           <h2>Просьбы</h2>
           <button type='button' class='link' onClick={close}>Закрыть</button>

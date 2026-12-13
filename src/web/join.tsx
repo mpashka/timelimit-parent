@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 import { join } from './api.ts'
 import { BffError, errorText, type ErrorText } from './format.ts'
 import { ErrorBox } from './setup.tsx'
+import { remarkOf } from './remarks.ts'
 import { GoogleButton } from './signin.tsx'
 import { SubmitButton, useBusy } from './ui.tsx'
 
@@ -53,7 +54,7 @@ export function JoinPage ({ code, googleClientId }: { code: string, googleClient
   }
 
   return (
-    <main class='page signin'>
+    <main class='page signin' data-remark={remarkOf('join')}>
       <h1>Подключение к семье</h1>
       {step.name === 'signin'
         ? (

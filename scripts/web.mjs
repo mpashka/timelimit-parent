@@ -21,7 +21,10 @@ const { values: options, positionals } = parseArgs({
     mock: { type: 'boolean' },
     // Shared registry of development ports; 5173 is taken by another project's vite.
     port: { type: 'string', default: '5180' },
-    base: { type: 'string', default: '/console/' }
+    base: { type: 'string', default: '/console/' },
+    // @tag:screen-remarks the remarks receiver of `screen-remarks`; 8186 in the same port registry
+    remarks: { type: 'string', default: process.env.REMARKS_SERVER ?? 'http://127.0.0.1:8186' },
+    'no-remarks': { type: 'boolean' }
   }
 })
 
@@ -44,6 +47,18 @@ function copyStatic () {
   cpSync(join(root, 'src/web/static'), out, { recursive: true })
   const config = { ...(process.env.GOOGLE_CLIENT_ID ? { googleClientId: process.env.GOOGLE_CLIENT_ID } : {}) }
   writeFileSync(join(out, 'config.json'), JSON.stringify(config) + '\n')
+}
+
+/**
+ * @tag:screen-remarks The pencil of remarks is a line in the page served by `dev` only: the receiver
+ * writes files on the page's request and therefore listens on the loopback alone. It is added to the
+ * copy in dist/web, not to src/web/static/index.html — that very file is what `build` ships.
+ * A classic `<script src>` with an absolute address: remarks.js takes the receiver from its own src.
+ */
+function addRemarks (base) {
+  const page = join(out, 'index.html')
+  const line = `  <script src="${base.replace(/\/$/, '')}/remarks.js" defer></script>\n`
+  writeFileSync(page, readFileSync(page, 'utf8').replace('</head>', line + '</head>'))
 }
 
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
@@ -282,6 +297,7 @@ function proxy (req, res, target) {
 async function serve () {
   const context = await esbuild.context(buildOptions)
   copyStatic()
+  if (!options['no-remarks']) addRemarks(options.remarks)
   await context.watch()
   const base = options.base
   const api = options.mock ? await startMockBff() : options.bff
@@ -305,6 +321,7 @@ async function serve () {
     process.exit(1)
   }).listen(Number(options.port), '127.0.0.1', () => {
     console.log(`web console: http://127.0.0.1:${options.port}${base} — /api ${options.mock ? `answered by a BFF on the test fixture (${api})` : `proxied to ${api}`}`)
+    console.log(options['no-remarks'] ? 'the pencil of remarks is off' : `the pencil of remarks talks to ${options.remarks} — start the receiver, or pass --no-remarks`)
   })
 }
 
@@ -314,6 +331,6 @@ if (positionals[0] === 'build') {
 } else if (positionals[0] === 'dev') {
   await serve()
 } else {
-  console.error('usage: node scripts/web.mjs build | dev [--bff URL | --mock] [--port 5180] [--base /console/]')
+  console.error('usage: node scripts/web.mjs build | dev [--bff URL | --mock] [--port 5180] [--base /console/] [--remarks http://127.0.0.1:8186 | --no-remarks]')
   process.exitCode = 1
 }

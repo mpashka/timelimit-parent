@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { ROLE_DESCRIPTIONS, ROLE_TITLES } from '../shared/adult-role.ts'
 import { apiBase, mailLoginOf, type MailStatus, signIn } from './api.ts'
 import { errorText, type ErrorText } from './format.ts'
+import { remarkOf } from './remarks.ts'
 import { browserTimeZone, ErrorBox, PasswordField } from './setup.tsx'
 import { serverLabel, SubmitButton, useBusy } from './ui.tsx'
 
@@ -104,7 +105,7 @@ export function SignIn ({ googleClientId, onSignedIn }: { googleClientId?: strin
   }
 
   return (
-    <main class='page signin'>
+    <main class='page signin' data-remark={remarkOf('signin')}>
       <h1>TimeLimit Control</h1>
       <p class='muted small account'>Веб-админка {serverLabel(apiBase())}</p>
       {step.name === 'mail'
