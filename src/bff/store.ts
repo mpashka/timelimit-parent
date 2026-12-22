@@ -90,6 +90,15 @@ const SCHEMA = `
     telegram_enabled INTEGER NOT NULL,
     telegram_chat_id TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS intent_log (
+    at INTEGER NOT NULL,
+    family_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    intent TEXT NOT NULL,
+    details TEXT NOT NULL,
+    outcome TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS intent_log_at ON intent_log (at);
 `
 
 /** Columns added after their table was first created: `CREATE TABLE IF NOT EXISTS` leaves an older table as it was. */
@@ -113,6 +122,16 @@ export interface PlayApp {
 }
 
 export interface StoredIcon { bytes: Uint8Array, type: string }
+
+/**
+ * One thing a parent did through the Admin. The container journal dies with the container, and the
+ * one recreated nightly took the evening of 19.12.2026 with it — so this lives on the data volume.
+ */
+// @tag:intent-log
+export interface IntentLogEntry { at: number, familyId: string, userId: string, intent: string, details: string, outcome: string }
+
+/** As long as the sync server keeps time per app, so one query answers both. */
+const INTENT_LOG_DAYS = 30
 
 const iconVersion = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex').slice(0, 12)
 
@@ -164,6 +183,27 @@ export class BffStore {
     this.db.prepare('DELETE FROM session_data WHERE cookie_id = ?').run(cookieId)
     this.db.prepare('DELETE FROM push_subscriptions WHERE cookie_id = ?').run(cookieId)
     this.db.prepare('DELETE FROM sessions WHERE cookie_id = ?').run(cookieId)
+  }
+
+  // @tag:intent-log
+  logIntent (entry: IntentLogEntry): void {
+    this.db.prepare('INSERT INTO intent_log (at, family_id, user_id, intent, details, outcome) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(entry.at, entry.familyId, entry.userId, entry.intent, entry.details, entry.outcome)
+    this.db.prepare('DELETE FROM intent_log WHERE at < ?').run(entry.at - INTENT_LOG_DAYS * 86400000)
+  }
+
+  /** Newest first. */
+  // @tag:intent-log
+  listIntents (limit = 100): IntentLogEntry[] {
+    const rows = this.db.prepare('SELECT * FROM intent_log ORDER BY at DESC LIMIT ?').all(limit) as Array<Record<string, string | number>>
+    return rows.map((row) => ({
+      at: row.at as number,
+      familyId: row.family_id as string,
+      userId: row.user_id as string,
+      intent: row.intent as string,
+      details: row.details as string,
+      outcome: row.outcome as string
+    }))
   }
 
   listSessions (): StoredSession[] {

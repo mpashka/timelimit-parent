@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { childOverview, remainingTime } from '../src/core/overview.ts'
+import { childOverview, remainingTime, usageHistory } from '../src/core/overview.ts'
 import { setDailyLimit } from '../src/core/operations.ts'
 import { childCategories, createEmptyState, type FamilyState, mergeServerStatus } from '../src/core/state.ts'
 import type { ServerDataStatus } from '../src/core/protocol.ts'
@@ -8,6 +8,18 @@ import { fullStatus } from './fixtures/full-status.ts'
 import { fixtureState, moscow } from './helpers.ts'
 
 const fixtureStateWith = (status: ServerDataStatus): FamilyState => mergeServerStatus(createEmptyState(), status)
+
+// @tag:app-usage @tag:category-time
+test('the usage table takes time per app where the category counter stopped, crediting the parents too', () => {
+  const state = fixtureState()
+  const withoutApps = usageHistory(state, 'child1', moscow(14, 15), 1).days[0].byCategory
+  const withApps = usageHistory(state, 'child1', moscow(14, 15), 1, [
+    { deviceId: 'devC01', day: 20710, packageName: 'com.google.android.youtube', ms: 3600000 }
+  ]).days[0].byCategory
+  assert.equal(withoutApps.yt0001, undefined)
+  assert.equal(withApps.yt0001, 3600000)
+  assert.equal(withApps.games1, Math.max(withoutApps.games1, 3600000))
+})
 
 test('Monday 15:00: games have 15 min left plus 10 min extra time, categories without a rule now are no loophole', () => {
   const overview = childOverview(fixtureState(), 'child1', moscow(14, 15))

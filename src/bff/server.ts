@@ -259,6 +259,21 @@ export class Bff {
     send(response, 200, staleSince === undefined ? { data } : { data, staleSince })
   }
 
+  /**
+   * What the parent pressed, kept for days. Only the fields below go in: a body also carries mail
+   * addresses and `mailAuthToken`, and a journal is no place for either.
+   */
+  // @tag:intent-log
+  private noteIntent (session: StoredSession, name: string, body: Record<string, unknown>, outcome: string): void {
+    const shown = ['child', 'category', 'package', 'device', 'minutes', 'until', 'days', 'off', 'blocked', 'assigned']
+      .filter((key) => body[key] !== undefined)
+      .map((key) => `${key}=${String(body[key])}`)
+      .join(' ')
+    const details = shown === '' ? '-' : shown
+    console.log(`intent ${name} ${details} → ${outcome}`)
+    this.store.logIntent({ at: this.now(), familyId: session.familyId, userId: session.userId, intent: name, details, outcome })
+  }
+
   private async handleIntent (name: string, url: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
     const session = this.requireSession(request)
     const body = await readJson(request)
@@ -290,10 +305,14 @@ export class Bff {
       if (FAMILY_INTENTS.includes(name)) return client.sync()
       const { actions, schedules } = buildIntent(name, { state, now: this.now(), schedulesOf: this.schedulesOf(session) }, body)
       const pushed = await client.push(actions)
+      this.noteIntent(session, name, body, actions.length === 0 ? 'nothing to send' : actions.map((action) => action.type).join(', '))
       // @tag:schedule-profile kept only once the server has the rules they describe
       if (schedules) this.store.saveSchedules(session.familyId, schedules.childId, schedules.schedules)
       this.remember(session.cookieId, pushed.state)
       return pushed.state
+    }).catch((error: unknown) => {
+      this.noteIntent(session, name, body, `failed: ${error instanceof Error ? error.message : String(error)}`)
+      throw error
     })
     if (result === null) {
       this.store.deleteSession(session.cookieId)

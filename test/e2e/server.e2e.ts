@@ -176,8 +176,9 @@ test('grant extra time, allow a category, allow everything', async () => {
   state = (await session.push(grantExtraTime({ state, category: categoryByTitle(state, 'Игры'), minutes: 15, now }))).state
   assert.equal(categoryByTitle(state, 'Игры').base.extraTime, 15 * 60000)
   assert.equal(categoryByTitle(state, 'Игры').base.extraTimeDay, localTime(now, TIME_ZONE).dayOfEpoch)
-  state = (await session.push(allowCategoryUntil(categoryByTitle(state, 'YouTube'), now + 20 * 60000))).state
+  state = (await session.push(allowCategoryUntil({ state, category: categoryByTitle(state, 'YouTube'), until: now + 20 * 60000, now }))).state
   assert.equal(categoryByTitle(state, 'YouTube').base.dlu, Math.round(now + 20 * 60000))
+  assert.equal(categoryByTitle(state, 'Игры').base.dlu, Math.round(now + 20 * 60000))
   state = (await session.push(allowChildUntil(child(state), now + 30 * 60000))).state
   assert.equal(child(state).disableLimitsUntil, Math.round(now + 30 * 60000))
 })

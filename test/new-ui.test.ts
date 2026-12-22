@@ -95,6 +95,18 @@ test('a tablet is renamed by its id with the same name check as a category; the 
 })
 
 // @tag:lift-limits
+test('opening a subcategory opens its parents too, closing it reaches only itself', () => {
+  const context = { state: fixtureState(), now: 0 }
+  assert.deepEqual(buildIntent('allow', context, { child: 'child1', category: 'yt0001', until: 1800000 }).actions, [
+    { type: 'UPDATE_CATEGORY_DISABLE_LIMITS', categoryId: 'yt0001', endTime: 1800000 },
+    { type: 'UPDATE_CATEGORY_DISABLE_LIMITS', categoryId: 'games1', endTime: 1800000 }
+  ])
+  assert.deepEqual(buildIntent('allow', context, { child: 'child1', category: 'yt0001', until: 0 }).actions, [
+    { type: 'UPDATE_CATEGORY_DISABLE_LIMITS', categoryId: 'yt0001', endTime: 0 }
+  ])
+})
+
+// @tag:lift-limits
 test('lifting limits off a tablet unassigns it, and the home screen offers it back', () => {
   const state = fixtureState()
   const context = { state, now: 0 }

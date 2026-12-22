@@ -118,6 +118,23 @@ export function childCategories (state: FamilyState, childId: string): CategoryV
     .sort((a, b) => a.base.sort - b.base.sort || a.base.title.localeCompare(b.base.title))
 }
 
+/**
+ * The categories above `categoryId`, nearest parent first. Blocking on the child's device checks the
+ * whole chain, so anything that must open a category has to reach its ancestors too.
+ */
+export function ancestorsOf (categories: CategoryView[], categoryId: string): CategoryView[] {
+  const byId = new Map(categories.map((c) => [c.id, c]))
+  const found: CategoryView[] = []
+  let at = byId.get(categoryId)
+  while (at !== undefined && found.length < categories.length) {
+    const parent = byId.get(at.base.parentCategoryId)
+    if (parent === undefined || parent.id === at.id || found.some((c) => c.id === parent.id)) break
+    found.push(parent)
+    at = parent
+  }
+  return found
+}
+
 export const children = (state: FamilyState): User[] => state.users.data.filter((u) => u.type === 'child')
 
 export const parents = (state: FamilyState): User[] => state.users.data.filter((u) => u.type === 'parent')

@@ -146,7 +146,7 @@ const intents: Record<string, (context: IntentContext, body: Body) => ParentActi
     const until = num(body, 'until')
     const categoryQuery = optionalStr(body, 'category')
     if (!categoryQuery) return allowChildUntil(target, until)
-    return allowCategoryUntil(category(context, body, target.id), until)
+    return allowCategoryUntil({ state: context.state, category: category(context, body, target.id), until, now: context.now })
   },
 
   lock: (context, body) => {

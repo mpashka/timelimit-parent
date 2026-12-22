@@ -51,7 +51,7 @@ async function startBff (server: ReturnType<typeof fakeServer>) {
     if (setCookie) cookie = setCookie.split(';')[0]
     return { status: response.status, body: await response.json() as any }
   }
-  return { bff, call, advance: (ms: number) => { clock += ms } }
+  return { bff, call, store, advance: (ms: number) => { clock += ms } }
 }
 
 test('a signed-in browser gets a ready-made view and never sees the session token', async () => {
@@ -105,6 +105,21 @@ test('an intent turns into protocol actions and answers with the fresh view', as
   const actions = pushed.body.actions.map((item: any) => JSON.parse(item.encodedAction).type)
   assert.ok(actions.includes('INCREMENT_CATEGORY_EXTRATIME'), `unexpected actions: ${actions.join(', ')}`)
   assert.equal(pushed.body.actions[0].userId, 'parnt1')
+})
+
+// @tag:intent-log
+test('the journal keeps what the parent pressed and never the fields that carry a mail address', async () => {
+  const server = fakeServer()
+  const { bff, call, store } = await startBff(server)
+  after(() => bff.close())
+  await call('/signin/session', { mailAuthToken: 'mail-token' })
+
+  await call('/intent/grant?child=child1', { child: 'child1', category: 'Игры', minutes: 30, mail: 'mama@example.com' })
+  const [entry] = store.listIntents()
+  assert.equal(entry.intent, 'grant')
+  assert.equal(entry.userId, 'parnt1')
+  assert.equal(entry.details, 'child=child1 category=Игры minutes=30')
+  assert.equal(entry.outcome, 'INCREMENT_CATEGORY_EXTRATIME')
 })
 
 // @tag:parent-invitation

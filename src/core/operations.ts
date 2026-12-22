@@ -3,7 +3,7 @@ import { ParentConsoleError } from './errors.ts'
 import { generateId } from './ids.ts'
 import { ALL_DAYS, MINUTE_MAX, type ParentAction, type ServerDevice, type ServerRule, URL_FILTER_API_LEVEL, type UrlFilter } from './protocol.ts'
 import { isWholeDayLimit } from './overview.ts'
-import { type CategoryView, childCategories, type FamilyState, type User } from './state.ts'
+import { ancestorsOf, type CategoryView, childCategories, type FamilyState, type User } from './state.ts'
 import { localTime } from '../shared/time.ts'
 
 // @tag:parent-console
@@ -37,16 +37,33 @@ export function grantExtraTime ({ state, category, minutes, now }: { state: Fami
   }]
 }
 
-/** Undo of `grantExtraTime`: today's extra time minus what was added, not below zero. */
+/**
+ * Undo of `grantExtraTime`: today's extra time minus what was added, not below zero. The server gives
+ * the same minutes to the direct parent of the category, so undo takes them back there as well —
+ * neither side can tell those minutes from the parent's own, the protocol keeps no origin.
+ */
 export function revokeExtraTime ({ state, category, minutes, now }: { state: FamilyState, category: CategoryView, minutes: number, now: number }): ParentAction[] {
   const child = requireChild(state, category.base.childId)
   const day = localTime(now, child.timeZone).dayOfEpoch
-  const current = category.base.extraTimeDay === -1 || category.base.extraTimeDay === day ? category.base.extraTime : 0
-  return [{ type: 'SET_CATEGORY_EXTRA_TIME', categoryId: category.id, newExtraTime: Math.max(current - Math.round(minutes * 60000), 0), day }]
+  const taken = Math.round(minutes * 60000)
+  const [parent] = ancestorsOf(childCategories(state, child.id), category.id)
+  return [category, ...(parent === undefined ? [] : [parent])].map((c) => {
+    const current = c.base.extraTimeDay === -1 || c.base.extraTimeDay === day ? c.base.extraTime : 0
+    return { type: 'SET_CATEGORY_EXTRA_TIME', categoryId: c.id, newExtraTime: Math.max(current - taken, 0), day }
+  })
 }
 
-export function allowCategoryUntil (category: CategoryView, until: number): ParentAction[] {
-  return [{ type: 'UPDATE_CATEGORY_DISABLE_LIMITS', categoryId: category.id, endTime: Math.max(Math.round(until), 0) }]
+/**
+ * Opening one category alone leaves the child blocked while an ancestor is closed: the device blocks
+ * an app when any category of its chain blocks it, and `UPDATE_CATEGORY_DISABLE_LIMITS` reaches one
+ * category. So opening walks up the chain.
+ */
+export function allowCategoryUntil ({ state, category, until, now }: { state: FamilyState, category: CategoryView, until: number, now: number }): ParentAction[] {
+  const endTime = Math.max(Math.round(until), 0)
+  // ponytail: only opening walks the chain. Closing and undo leave the ancestors alone — the named
+  // category alone already blocks the child again, and an ancestor may have been opened on its own.
+  const ancestors = endTime > now ? ancestorsOf(childCategories(state, category.base.childId), category.id) : []
+  return [category, ...ancestors].map((c) => ({ type: 'UPDATE_CATEGORY_DISABLE_LIMITS', categoryId: c.id, endTime }))
 }
 
 export function allowChildUntil (child: User, until: number): ParentAction[] {

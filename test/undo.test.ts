@@ -16,6 +16,15 @@ test('revoking a grant sets today extra time back and never below zero', () => {
     [{ type: 'SET_CATEGORY_EXTRA_TIME', categoryId: 'games1', newExtraTime: 0, day: 20711 }])
 })
 
+test('revoking a grant on a subcategory takes the minutes back from its parent too', () => {
+  const state = fixtureState()
+  const youtube = childCategories(state, 'child1').find((c) => c.id === 'yt0001')!
+  assert.deepEqual(revokeExtraTime({ state, category: youtube, minutes: 5, now: moscow(14, 15) }), [
+    { type: 'SET_CATEGORY_EXTRA_TIME', categoryId: 'yt0001', newExtraTime: 0, day: 20710 },
+    { type: 'SET_CATEGORY_EXTRA_TIME', categoryId: 'games1', newExtraTime: 300000, day: 20710 }
+  ])
+})
+
 test('undo of a lock unblocks exactly the categories that were free before', () => {
   const state = fixtureState()
   const child = state.users.data.find((u) => u.id === 'child1')!

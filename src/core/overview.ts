@@ -1,7 +1,9 @@
+import type { AppUsageItem } from './api.ts'
+import { effectiveCategory } from './apps.ts'
 import { type Ban, isBanActiveAt, readBans, readLegacyBans } from './bans.ts'
 import { ParentConsoleError } from './errors.ts'
 import { MINUTE_MAX, type ServerDevice, type ServerRule, type UsedTimeItem } from './protocol.ts'
-import { type CategoryView, childCategories, children, type FamilyState, type User } from './state.ts'
+import { ancestorsOf, type CategoryView, childCategories, children, type FamilyState, type User } from './state.ts'
 import { localTime } from '../shared/time.ts'
 
 // @tag:parent-console
@@ -330,16 +332,45 @@ export interface UsageDay {
   byCategory: Record<string, number>
 }
 
-export function usageHistory (state: FamilyState, childId: string, now: number, days: number): { categories: Array<{ id: string, title: string }>, days: UsageDay[] } {
+/**
+ * Time per category and day out of the app channel. A device counts an app into its category and into
+ * every category above it, so the time is credited up the chain the same way.
+ */
+// @tag:app-usage @tag:category-time
+function appMsByCategoryAndDay (state: FamilyState, childId: string, categories: CategoryView[], items: AppUsageItem[]): Map<string, number> {
+  const found = new Map<string, number>()
+  const chainOf = new Map<string, string[]>()
+  for (const item of items) {
+    if (!(item.ms > 0)) continue
+    const app = `${item.packageName}@${item.deviceId}`
+    if (!chainOf.has(app)) {
+      const own = effectiveCategory(state, childId, item.packageName, item.deviceId)
+      chainOf.set(app, own === null ? [] : [own.id, ...ancestorsOf(categories, own.id).map((c) => c.id)])
+    }
+    for (const categoryId of chainOf.get(app)!) {
+      const key = `${categoryId}|${item.day}`
+      found.set(key, (found.get(key) ?? 0) + item.ms)
+    }
+  }
+  return found
+}
+
+/**
+ * `appUsage` is what the app channel reported. Without it the table shows the category counter alone,
+ * and that counter stops while Override.Unlock is on — the hour the child played would read as zero.
+ */
+export function usageHistory (state: FamilyState, childId: string, now: number, days: number, appUsage: AppUsageItem[] = []): { categories: Array<{ id: string, title: string }>, days: UsageDay[] } {
   const child = state.users.data.find((u) => u.id === childId)
   if (!child) throw new ParentConsoleError(`no user with id ${childId}`)
   const today = localTime(now, child.timeZone).dayOfEpoch
   const categories = childCategories(state, childId)
+  const byApps = appMsByCategoryAndDay(state, childId, categories, appUsage)
   const result: UsageDay[] = []
   for (let day = today - days + 1; day <= today; day++) {
     const byCategory: Record<string, number> = {}
     for (const category of categories) {
-      const max = category.usedTimes.filter((t) => t.day === day).reduce((m, t) => Math.max(m, t.time), 0)
+      const counted = category.usedTimes.filter((t) => t.day === day).reduce((m, t) => Math.max(m, t.time), 0)
+      const max = Math.max(counted, byApps.get(`${category.id}|${day}`) ?? 0)
       if (max > 0) byCategory[category.id] = max
     }
     result.push({ dayOfEpoch: day, date: new Date(day * 86400000).toISOString().slice(0, 10), byCategory })

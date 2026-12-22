@@ -5,6 +5,7 @@ import { basename } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { TimelimitApi, TOKEN_LIFETIME_MS } from '../core/api.ts'
+import { STATS_DAYS, usageDays } from '../core/apps.ts'
 import { addBanActions, readBans, removeBanActions } from '../core/bans.ts'
 import { exportChild, overlayConfigs, planImport, type PortableConfig } from '../core/config.ts'
 import { ParentConsoleError } from '../core/errors.ts'
@@ -300,7 +301,14 @@ async function main (): Promise<void> {
     }
     case 'usage': {
       const owner = child(args[0])
-      const history = usageHistory(state, owner.id, now, Number(options.days ?? 7))
+      const days = Number(options.days ?? 7)
+      if (days > STATS_DAYS) console.error(`the sync server keeps time per app for ${STATS_DAYS} days — earlier days show the category counter only`)
+      const { fromDay, toDay } = usageDays(state, owner.id, now, Math.min(days, STATS_DAYS))
+      const appUsage = await session.appUsage(owner.id, fromDay, toDay).catch((error: unknown) => {
+        console.error(`time per app unavailable, showing the category counter only: ${error instanceof Error ? error.message : String(error)}`)
+        return []
+      })
+      const history = usageHistory(state, owner.id, now, days, appUsage)
       const rows = history.days.map((d) => [d.date, ...history.categories.map((c) => hours(d.byCategory[c.id] ?? 0))])
       return print(table(['day', ...history.categories.map((c) => c.title)], rows), history)
     }
@@ -314,7 +322,7 @@ async function main (): Promise<void> {
       const value = need(options.all ? args[0] : args[1], 'duration, HH:MM or off')
       const until = value === 'off' ? 0 : parseUntil(value, now, owner.timeZone)
       if (value !== 'off') console.error(`limits off until ${localDateTime(until, owner.timeZone)} (${owner.timeZone})`)
-      return apply(session, options.all ? allowChildUntil(owner, until) : allowCategoryUntil(category(args[0]), until))
+      return apply(session, options.all ? allowChildUntil(owner, until) : allowCategoryUntil({ state, category: category(args[0]), until, now }))
     }
     case 'lock': {
       // @tag:settings-apply
