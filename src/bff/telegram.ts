@@ -1,4 +1,4 @@
-import type { ChildRequestNotice } from './push.ts'
+import { type ChildRequestNotice, childRequestTitle } from './push.ts'
 
 // @tag:child-request-notify
 
@@ -73,8 +73,8 @@ export class TelegramBot {
 /** The message about a new child request: the same lines as the Web Push, plus the link to the requests panel. */
 export function childRequestText (notice: ChildRequestNotice, consoleUrl: string): string {
   return [
-    `${notice.childName} просит ${notice.appTitle}`,
-    notice.categoryTitle ? `Категория: ${notice.categoryTitle}` : null,
+    childRequestTitle(notice),
+    notice.appTitle && notice.categoryTitle ? `Категория: ${notice.categoryTitle}` : null,
     notice.word ? `«${notice.word}»` : null,
     `Устройство: ${notice.deviceName}`,
     consoleUrl ? `${consoleUrl}#/requests` : null

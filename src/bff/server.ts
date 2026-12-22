@@ -477,10 +477,11 @@ export class Bff {
       requestId: requireString(body, 'requestId'),
       childName: requireString(body, 'childName'),
       deviceName: requireString(body, 'deviceName'),
-      appTitle: requireString(body, 'appTitle'),
+      appTitle: typeof body.appTitle === 'string' ? body.appTitle : '',
       categoryTitle: typeof body.categoryTitle === 'string' ? body.categoryTitle : '',
       word: typeof body.word === 'string' ? body.word : ''
     }
+    if (notice.appTitle === '' && notice.categoryTitle === '') throw new BadRequestError('appTitle and categoryTitle are both empty')
     const [telegram, pushed] = await Promise.all([
       this.telegramChildRequest(notice),
       this.pushToFamily(notice.familyId, JSON.stringify(childRequestPayload(notice)))

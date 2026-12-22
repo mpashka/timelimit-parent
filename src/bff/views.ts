@@ -6,7 +6,7 @@ import { dailyLimitRules, weeklyLimitRules } from '../core/operations.ts'
 import { categoryDepthOrder, type ChildOverview, childOverview, findChild, shadowedLimits } from '../core/overview.ts'
 import { parentCode } from '../core/parent-code.ts'
 import { ALL_DAYS, CATEGORY_HIDDEN, NEW_UI_API_LEVEL, PARENT_SESSION_API_LEVEL, URL_FILTER_API_LEVEL } from '../core/protocol.ts'
-import { answerCategoryId, requestStatus } from '../core/requests.ts'
+import { answerCategoryId, isCategoryRequest, requestedCategoryTitle, requestStatus } from '../core/requests.ts'
 import { deriveSchedules, effectiveProfile, profileCovers, type ProfileChoice, readProfiles, type Schedules } from '../core/schedule-profiles.ts'
 import { type CategoryView, childCategories, children, type FamilyState, parents } from '../core/state.ts'
 import { roleOf } from '../shared/adult-role.ts'
@@ -97,7 +97,7 @@ export function visiblePackages (context: ViewContext, view: string): string[] {
     ...(view.startsWith('app/') ? [decodeURIComponent(view.slice('app/'.length))] : []),
     ...childCategories(context.state, child.id).flatMap((category) => category.apps.map(packageOf)),
     ...(child.newApps ?? []).map((app) => app.packageName),
-    ...(child.requests ?? []).map((request) => request.packageName),
+    ...(child.requests ?? []).filter((request) => !isCategoryRequest(request)).map((request) => request.packageName),
     ...(child.appAllowances ?? []).map((item) => item.packageName),
     ...(child.appRules ?? []).map((item) => item.packageName),
     ...(usageItems(context) ?? []).map((item) => item.packageName),
@@ -372,7 +372,7 @@ const viewRequests = (context: ViewContext) => {
   const describe = (request: NonNullable<typeof overview.child.requests>[number]) => {
     const categoryId = answerCategoryId(context.state, request, childId)
     const category = overview.categories.find((item) => item.id === categoryId) ?? null
-    const reason = request.categoryId === '' || category === null
+    const reason = isCategoryRequest(request) && category === null ? 'категорию уже удалили' : request.categoryId === '' || category === null
       ? 'новое приложение — ещё нет категории'
       : category.blockedNow === 'limit-reached' ? `лимит «${category.title}» на сегодня кончился`
         : category.blockedNow === 'temporarily-blocked' ? `родитель закрыл «${category.title}»`
@@ -381,7 +381,10 @@ const viewRequests = (context: ViewContext) => {
             : null
     return {
       id: request.id,
-      ...appFace(context, request.packageName),
+      ...(isCategoryRequest(request)
+        ? { packageName: '', title: requestedCategoryTitle(context.state, request), icon: null }
+        : appFace(context, request.packageName)),
+      wholeCategory: isCategoryRequest(request),
       device: deviceNames.get(request.deviceId) ?? 'удалённый планшет',
       word: request.word,
       createdAt: request.createdAt,

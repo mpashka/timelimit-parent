@@ -20,6 +20,7 @@ export interface ChildRequestNotice {
   requestId: string
   childName: string
   deviceName: string
+  /** empty when the child asks for the whole category */
   appTitle: string
   categoryTitle: string
   word: string
@@ -47,15 +48,19 @@ export function sameSecret (given: string, expected: string): boolean {
   return timingSafeEqual(digest(given), digest(expected))
 }
 
+/** The first line of every notice about a request. */
+export const childRequestTitle = (notice: ChildRequestNotice): string =>
+  `${notice.childName} просит ${notice.appTitle || `всю категорию «${notice.categoryTitle}»`}`
+
 /**
  * What the notification says: the same lines as the Telegram message (`childRequestText`). `url` is
  * relative to the service worker's scope (`/console/`); `tag` makes a repeat replace, not pile up.
  */
 export function childRequestPayload (notice: ChildRequestNotice): { title: string, body: string, url: string, tag: string } {
   return {
-    title: `${notice.childName} просит ${notice.appTitle}`,
+    title: childRequestTitle(notice),
     body: [
-      notice.categoryTitle ? `Категория: ${notice.categoryTitle}` : null,
+      notice.appTitle && notice.categoryTitle ? `Категория: ${notice.categoryTitle}` : null,
       notice.word ? `«${notice.word}»` : null,
       `Устройство: ${notice.deviceName}`
     ].filter((line) => line !== null).join('\n'),

@@ -2,7 +2,7 @@ import { type AppLabels, appTitle } from '../core/apps.ts'
 import { ParentConsoleError } from '../core/errors.ts'
 import { childOverview } from '../core/overview.ts'
 import type { ChildRequestAnswerKind, ParentAction } from '../core/protocol.ts'
-import { answerRequest, findRequest, requestStatus } from '../core/requests.ts'
+import { answerRequest, findRequest, isCategoryRequest, requestedCategoryTitle, requestStatus } from '../core/requests.ts'
 import type { FamilyState } from '../core/state.ts'
 import { dayEnd } from '../shared/schedules.ts'
 import { localTime } from '../shared/time.ts'
@@ -24,7 +24,7 @@ export function requestRows (state: FamilyState, childId: string, now: number, l
     .map(({ request, status }) => ({
       id: request.id,
       packageName: request.packageName,
-      title: appTitle(state, request.packageName, labels),
+      title: isCategoryRequest(request) ? `вся категория «${requestedCategoryTitle(state, request)}»` : appTitle(state, request.packageName, labels),
       device: devices.get(request.deviceId) ?? request.deviceId,
       word: request.word,
       createdAt: request.createdAt,

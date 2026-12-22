@@ -38,6 +38,19 @@ test('«вся категория» for an app without one opens the category fo
   assert.deepEqual(answer(), [{ type: 'ANSWER_CHILD_REQUEST', requestId: 'rq0001', answer: 'category', until: 1, word: '' }])
 })
 
+test('a request without an app asks for the category: named by it, answered only with it', () => {
+  const state = fixtureState()
+  const now = moscow(14, 15)
+  const child = state.users.data.find((user) => user.id === 'child1')!
+  child.requests = [{ id: 'rq0001', packageName: '', categoryId: 'games1', deviceId: 'devC01', word: '', createdAt: now - 60000, expiresAt: now + 29 * 60000 }]
+  const title = state.categories.games1.base!.title
+  const view = buildView('requests', { state, now, childId: 'child1', serverUrl: '', signedInUserId: 'parent1' }) as { waiting: Array<{ title: string, wholeCategory: boolean, category: { id: string } | null }> }
+  assert.deepEqual(view.waiting.map((item) => [item.title, item.wholeCategory, item.category?.id]), [[title, true, 'games1']])
+  assert.equal(requestRows(state, 'child1', now, new Map())[0].title, `вся категория «${title}»`)
+  assert.throws(() => answerRequest({ state, requestId: 'rq0001', answer: 'app', until: 1, word: '' }), /asked for a category/)
+  assert.equal(answerRequest({ state, requestId: 'rq0001', answer: 'category', until: 1, word: '' }).length, 1)
+})
+
 test('app card: the category of the app, a store section guesses the family category', () => {
   const state = fixtureState()
   const card = appCard(state, 'child1', 'com.game', moscow(14, 15), new Map())

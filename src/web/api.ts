@@ -175,6 +175,8 @@ export interface NowView {
 // @tag:child-request
 export interface RequestItem extends AppFace {
   id: string
+  /** the child asks for the category, `title` is its name and `packageName` is empty */
+  wholeCategory: boolean
   device: string
   word: string
   createdAt: number

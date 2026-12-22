@@ -11,6 +11,13 @@ export function requestStatus (request: ChildRequest, now: number): RequestStatu
   return request.answer.kind === 'deny' ? 'denied' : 'allowed'
 }
 
+/** A request without an app asks for the whole category. */
+export const isCategoryRequest = (request: Pick<ChildRequest, 'packageName'>): boolean => request.packageName === ''
+
+/** What a category request is called: the family's category, or a plain word once it is deleted. */
+export const requestedCategoryTitle = (state: FamilyState, request: ChildRequest): string =>
+  state.categories[request.categoryId]?.base?.title ?? 'удалённая категория'
+
 export function findRequest (state: FamilyState, requestId: string): { request: ChildRequest, childId: string } {
   for (const user of state.users.data) {
     const request = user.requests?.find((item) => item.id === requestId)
@@ -24,6 +31,9 @@ export function answerRequest ({ state, requestId, answer, until, word }: {
 }): ParentAction[] {
   const { request, childId } = findRequest(state, requestId)
   if (request.answer) throw new ParentConsoleError('the request is already answered', 'another parent or channel was faster — reload the screen')
+  if (answer === 'app' && isCategoryRequest(request)) {
+    throw new ParentConsoleError('the child asked for a category, not for an app', 'answer with the category')
+  }
   if (answer === 'category' && answerCategoryId(state, request, childId) === null) {
     throw new ParentConsoleError('the app has no category and the child has no category for apps without one', 'allow the app itself')
   }

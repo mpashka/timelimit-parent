@@ -276,6 +276,42 @@ test('a tablet that sends an app icon has that app on its home screen, and only 
   assert.deepEqual(launchable.filter((item) => item.packageName === 'com.e2e.game'), [{ deviceId, packageName: 'com.e2e.game' }], 'one pair, however often the icon comes')
 })
 
+// @tag:child-request
+test('a tablet asks for a whole category: one waiting request, «app» is refused, «category» opens it', async () => {
+  const { token, deviceId } = await session.createAddDeviceToken()
+  const joined = await fetch(`${api.serverUrl}/child/add-device`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ registerToken: token, childDevice: { model: 'e2e tablet' }, deviceName: 'Asking tablet', clientLevel: 7 })
+  })
+  const { deviceAuthToken } = await joined.json() as { deviceAuthToken: string }
+  const { state } = await session.push([{ type: 'SET_DEVICE_USER', deviceId, userId: childId }])
+  const categoryId = categoryByTitle(state, 'Игры').id
+  let sequenceNumber = 0
+  const ask = async (requestId: string, asked: string) => (await api.pushActions({
+    deviceAuthToken,
+    actions: [{
+      type: 'appLogic', sequenceNumber: ++sequenceNumber, integrity: '', userId: '',
+      encodedAction: JSON.stringify({ type: 'CREATE_CHILD_REQUEST', requestId, packageName: '', categoryId: asked, word: 'с Петей' })
+    }]
+  })).shouldDoFullSync
+  assert.equal(await ask('cat001', categoryId), false)
+  assert.equal(await ask('cat002', categoryId), true, 'a second request for the same category is refused')
+  assert.equal(await ask('cat003', 'nocat1'), true, 'a category the child does not have is refused')
+
+  const waiting = await session.sync()
+  assert.deepEqual(child(waiting).requests?.map((item) => [item.id, item.packageName, item.categoryId, item.word]), [['cat001', '', categoryId, 'с Петей']])
+
+  const until = Date.now() + 30 * 60_000
+  await session.push([{ type: 'ANSWER_CHILD_REQUEST', requestId: 'cat001', answer: 'app', until, word: '' }]).catch(() => undefined)
+  const stillWaiting = await session.sync()
+  assert.equal(child(stillWaiting).requests?.[0].answer, undefined, '«app» does not answer a request for a category')
+
+  const { state: answered } = await session.push([{ type: 'ANSWER_CHILD_REQUEST', requestId: 'cat001', answer: 'category', until, word: '' }])
+  assert.equal(child(answered).requests?.[0].answer?.kind, 'category')
+  assert.equal(categoryByTitle(answered, 'Игры').base.dlu, until)
+})
+
 // @tag:device-flags
 test('device flags: each change touches only its own bits', async () => {
   const tablet = (await session.sync()).devices.data.find((d) => d.name === 'Tablet')!

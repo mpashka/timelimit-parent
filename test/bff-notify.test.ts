@@ -4,6 +4,7 @@ import { TimelimitApi } from '../src/core/api.ts'
 import { Bff } from '../src/bff/server.ts'
 import { BffStore } from '../src/bff/store.ts'
 import { describeUserAgent, type PushSubscription } from '../src/bff/push.ts'
+import { childRequestText } from '../src/bff/telegram.ts'
 import { fullStatus } from './helpers.ts'
 
 // @tag:child-request-notify
@@ -158,4 +159,9 @@ test('a browser is named by its user agent', () => {
   assert.equal(describeUserAgent('Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0'), 'Firefox · Linux')
   assert.equal(describeUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'), 'Safari · iOS')
   assert.equal(describeUserAgent(''), 'браузер не записан')
+})
+
+test('a request for a whole category names the category once, in the first line', () => {
+  const text = childRequestText({ ...notice, appTitle: '' }, '')
+  assert.equal(text, 'Алиса просит всю категорию «Игры»\n«доиграть»\nУстройство: Y700')
 })
