@@ -1,4 +1,5 @@
 import { type AppCardView, type AppFace, type AppRule, type AppsView, apiBase, type NamedCategory, type NewApp, type WeekApp } from './api.ts'
+import { quietService, showsQuietService } from './app-service.ts'
 import { ALL_DAYS, clockOf, DAY_NAMES, formatDuration, formatUntil } from './format.ts'
 import { useRef, useState } from 'preact/hooks'
 import { ActionButton, Switch, useApp, useScreen } from './ui.tsx'
@@ -59,10 +60,6 @@ export const matchesApp = (query: string) => {
   }
 }
 
-/** A service app with neither time this week nor a rule of its own says nothing to the parent. */
-// @tag:app-service
-export const quietService = (app: WeekApp): boolean => app.service && app.weekMs === 0 && app.rule === null
-
 /** Manage.Apps until its own screen comes; `categoryId` narrows it to one category — «Разложить ›» opens it on Unsorted. */
 export function Apps ({ categoryId }: { categoryId: string | null }) {
   const view = useScreen<AppsView>()
@@ -71,9 +68,10 @@ export function Apps ({ categoryId }: { categoryId: string | null }) {
   const plain = (categories: AppsView['categories']): NamedCategory[] => categories.map(({ id, title }) => ({ id, title }))
   const searching = query.trim() !== ''
   const found = matchesApp(query)
-  const matches = (app: WeekApp): boolean => found(app) && (allService || searching || !quietService(app))
-  const hidden = [...view.other, ...view.categories.flatMap((category) => category.apps)].filter(quietService).length
   const only = view.categories.find((category) => category.id === categoryId)
+  const quiet = showsQuietService({ only: only !== undefined, allService, searching })
+  const matches = (app: WeekApp): boolean => found(app) && (quiet || !quietService(app))
+  const hidden = only !== undefined ? 0 : [...view.other, ...view.categories.flatMap((category) => category.apps)].filter(quietService).length
   const categories = view.categories.filter((category) => only === undefined || category === only)
     .map((category) => ({ ...category, apps: category.apps.filter(matches) }))
     .filter((category) => !searching || category.apps.length > 0)
@@ -84,7 +82,12 @@ export function Apps ({ categoryId }: { categoryId: string | null }) {
   return (
     <>
       <h2 class='section'>Приложения {view.child.name} за неделю</h2>
-      {only ? <p class='filter'><span class='chip on'>Только «{only.title}» <a class='link' href='#/manage/apps' aria-label='Все категории'>✕</a></span></p> : null}
+      {only
+        ? <>
+          <p class='filter'><span class='chip on'>Только «{only.title}» <a class='link' href='#/manage/apps' aria-label='Все категории'>✕</a></span></p>
+          <p class='muted small'>Показаны все приложения категории, включая служебные — без значка на рабочем столе планшета, без времени и без своего правила.</p>
+        </>
+        : null}
       <input type='search' class='search' placeholder='Найти приложение' value={query} onInput={(event) => setQuery(event.currentTarget.value)} />
       {searching && shown === 0 ? <p class='muted small'>Ничего не нашлось. <button type='button' class='link' onClick={() => setQuery('')}>Показать все</button></p> : null}
       {view.appUsageProblem ? <p class='muted small'>Время по приложениям недоступно: {view.appUsageProblem}</p> : null}
